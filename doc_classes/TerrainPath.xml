@@ -269,7 +269,7 @@
 			Rivers only. How much the bed leans in bends, as a real river's does: the outer bank is scoured up to 50 % deeper with a steeper bank, the inner bank rises into a shallow point bar (gravel that may stand out of the water). How much a bend leans also depends on how tight it is for the river's width: fully at a radius of 2.5 widths, a quarter at 10 widths, not at all on straight reaches. The centre line keeps its depth, so the water level does not change. [code]0[/code] = the same cross-section all along. Simulate again after changing it.
 		</member>
 		<member name="bank_angle" type="float" setter="set_bank_angle" getter="get_bank_angle" default="40.0">
-			Degrees. The ground beside the path is never steeper than this: where the height difference to your terrain is large, the shoulder widens (a cut is laid back, an embankment spreads out), still with a soft profile. About 35 to 45 degrees is what loose ground holds. 0 = off (the shoulder width alone, which can give near-vertical walls).
+			Degrees. The ground beside the path is never steeper than this: where the height difference to your terrain is large, the shoulder widens (a cut is laid back, an embankment spreads out), still with a soft profile. About 35 to 45 degrees is what loose ground holds. The channel's own walls (from the bed up to its edge) are held to it too: on a narrow, deep channel the wall is laid back outward, so the bed keeps its width and depth and the channel gets a little wider at the top, instead of a vertical face whose texture a heightmap terrain stretches. Walls already gentler than this are unchanged. 0 = off (the shoulder width alone, which can give near-vertical walls).
 		</member>
 		<member name="steep_narrowing" type="float" setter="set_steep_narrowing" getter="get_steep_narrowing" default="0.0">
 			Narrower on steep stretches: width x 1 / (1 + steep_narrowing x 2 x grade). At 1, a 25 % grade gives two thirds of the width. Choosing River sets 0.5.
@@ -457,7 +457,7 @@
 		<member name="sim_in_master" type="bool" setter="set_sim_in_master" getter="get_sim_in_master" default="false">
 			A branch whose simulated water is drawn by its main river's mesh (saved with the scene).
 		</member>
-		<member name="bed_shape" type="int" setter="set_bed_shape" getter="get_bed_shape" default="0">
+		<member name="bed_shape" type="int" setter="set_bed_shape" getter="get_bed_shape" default="1">
 			Cross-section of the channel when [member bank_curve] is empty. [b]Bowl[/b]: deepest in the middle, rising all the way to the edges; shallow water runs down the middle only. [b]Flat[/b]: a natural river bed, full depth across 70 % of the width, then the banks; even shallow, fast water spreads across the whole width.
 		</member>
 		<member name="sound_bus" type="StringName" setter="set_sound_bus" getter="get_sound_bus" default="&amp;&quot;Master&quot;">

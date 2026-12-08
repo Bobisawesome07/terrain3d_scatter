@@ -3132,6 +3132,60 @@ int main() {
 	}
 
 	{
+		// 0.10.0: laid-back channel walls. A narrow river with the default flat bed (full depth over 70 % of the half width)
+		// climbed its whole depth in the last 30 %: 1.5 m within half a metre, a vertical face on a 1 m heightmap that
+		// Terrain3D draws with its texture stretched. With bank_slope (40 degrees) the wall is never steeper than that; the
+		// bed keeps its width and depth; a wide river whose wall is already gentle is carved exactly as before.
+		auto make = [](float p_hw, float p_slope_deg) {
+			PathField f;
+			PathDef d;
+			for (int i = 0; i <= 40; i++) {
+				PathSample s;
+				s.x = 0.f;
+				s.z = (float)i;
+				s.y = 10.f;
+				s.hw = p_hw;
+				s.sh = 13.5f;
+				d.s.push_back(s);
+			}
+			d.river = true;
+			d.depth = 1.5f;
+			d.bank = flat_bed_profile();
+			d.bank_slope = p_slope_deg > 0.f ? std::tan(p_slope_deg * 0.017453293f) : 0.f;
+			f.paths.push_back(d);
+			f.build();
+			return f;
+		};
+		std::vector<PathHit> tmp;
+		auto profile = [&](const PathField &f, float &r_steep, float &r_centre, float &r_bed_edge, float p_hw) {
+			r_steep = 0.f;
+			float prev = NAN;
+			for (float x = 0.f; x <= 12.f; x += 0.05f) {
+				const float h = 10.f + f.carve(x, 20.f, 10.f, tmp);
+				if (!std::isnan(prev)) r_steep = std::max(r_steep, std::fabs(h - prev) / 0.05f);
+				prev = h;
+			}
+			r_centre = 10.f + f.carve(0.f, 20.f, 10.f, tmp);
+			r_bed_edge = 10.f + f.carve(0.69f * p_hw, 20.f, 10.f, tmp); // the flat bed's outer end
+		};
+		float s_old, c_old, b_old, s_new, c_new, b_new;
+		const PathField narrow_old = make(1.7f, 0.f), narrow_new = make(1.7f, 40.f);
+		profile(narrow_old, s_old, c_old, b_old, 1.7f);
+		profile(narrow_new, s_new, c_new, b_new, 1.7f);
+		printf("      narrow river (3.4 m, 1.5 m deep): steepest wall %.0f -> %.0f degrees, edge moved out %.2f m\n", std::atan(s_old) * 57.3f,
+				std::atan(s_new) * 57.3f, narrow_new.paths[0].wall_reach);
+		CHECK(std::atan(s_old) * 57.3f > 75.f && std::atan(s_new) * 57.3f < 41.f, "laid-back wall: a narrow river's wall is no steeper than bank_angle");
+		CHECK(std::fabs(c_new - c_old) < 1e-5f && std::fabs(b_new - b_old) < 1e-4f && std::fabs(c_new - 8.5f) < 1e-4f,
+				"laid-back wall: the bed keeps its depth and its flat width");
+		const PathField wide = make(10.f, 40.f), wide_off = make(10.f, 0.f);
+		CHECK(wide.paths[0].wall_reach == 0.f, "laid-back wall: a wide river's gentle wall is left alone");
+		float worst_sh = 0.f; // inside the channel (the shoulder differs anyway: bank_slope also lays it back)
+		for (float x = 0.f; x <= 10.f; x += 0.1f) worst_sh = std::max(worst_sh, std::fabs(wide.carve(x, 20.f, 10.f, tmp) - wide_off.carve(x, 20.f, 10.f, tmp)));
+		printf("      wide river (20 m): wall reach %.2f m, largest change inside the channel %.6f m\n", wide.paths[0].wall_reach, worst_sh);
+		CHECK(worst_sh == 0.f, "laid-back wall: inside a wide river's channel nothing changes");
+	}
+
+	{
 		// 0.9.1: a control word with base == overlay at blend 255 draws no texture in Terrain3D (the base only below full
 		// blend, the overlay only when it differs) and renders black. A path whose shoulder and bed share a texture wrote
 		// exactly that wherever its paint covered the ground fully (black 1 m squares along a river). Every pixel the path

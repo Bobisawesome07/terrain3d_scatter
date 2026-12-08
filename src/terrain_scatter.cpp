@@ -1807,6 +1807,7 @@ bool build_path_def(const TerrainPath *p_path, const sc::TerrainView *p_terrain,
 	} else if (p_path->use_bed_shape() == 1) {
 		r_def.bank = sc::flat_bed_profile(); // water spreads across the whole width, not just down the middle
 	}
+	r_def.update_wall(); // (PathField::build does it again; reach() is asked before that)
 	const PackedInt32Array ct = p_path->get_center_textures(), st = p_path->get_shoulder_textures();
 	r_def.n_center = std::min(4, (int)ct.size());
 	for (int k = 0; k < r_def.n_center; k++) r_def.center_tex[k] = std::min(31, std::max(0, (int)ct[k]));
