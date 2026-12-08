@@ -194,6 +194,7 @@ void TerrainScatter::_ready() {
 	if (data_version > T3DS_DATA_VERSION) refuse_writes();
 	else data_version = T3DS_DATA_VERSION;
 	ensure_uid(); // D7
+	if (Engine::get_singleton()->is_editor_hint()) check_scene_copy(false); // 0.10.0: a copy of another scene file?
 	set_process(true);
 	connect_terrain();
 	connect_volumes();
@@ -859,6 +860,71 @@ void TerrainScatter::ensure_uid() {
 	if (!scatter_uid.is_empty() && !clash) return;
 	const uint64_t a = Time::get_singleton()->get_ticks_usec() ^ ((uint64_t)UtilityFunctions::randi() << 20) ^ (uint64_t)get_instance_id();
 	scatter_uid = String::num_uint64(sc::splitmix64(a), 16).lpad(16, "0");
+}
+
+// The scene file this node is stored in (the scene that owns it; "" while that scene was never saved).
+String TerrainScatter::own_scene_path() const {
+	const Node *o = get_owner();
+	if (!o && is_inside_tree() && get_tree()) o = get_tree()->get_edited_scene_root();
+	return o ? o->get_scene_file_path() : String();
+}
+
+void TerrainScatter::check_scene_copy(bool p_after_save) {
+	if (!Engine::get_singleton()->is_editor_hint() || !is_inside_tree() || is_read_only()) return;
+	const String cur = own_scene_path();
+	if (cur.is_empty()) return;
+	if (saved_scene.is_empty() || saved_scene == cur) {
+		saved_scene = cur; // (an older scene: known from now on)
+		return;
+	}
+	// another name: a copy only if the other file is still there and still has this node's id (else it was moved or renamed)
+	bool copy = FileAccess::file_exists(saved_scene) && !scatter_uid.is_empty();
+	if (copy && saved_scene.get_extension() == "tscn") copy = FileAccess::get_file_as_string(saved_scene).contains(String("scatter_uid = \"") + scatter_uid + "\"");
+	if (!copy) {
+		saved_scene = cur;
+		return;
+	}
+	become_copy(saved_scene);
+	saved_scene = cur;
+	EditorInterface *ei = EditorInterface::get_singleton();
+	if (p_after_save && ei && ei->get_edited_scene_root() == get_owner()) ei->call_deferred("save_scene"); // keep the new ids
+	else if (ei) ei->call_deferred("mark_scene_as_unsaved");
+}
+
+// New ids for this node and the areas and paths saved in the same scene, each with a copy of its data files, so the
+// original scene and this copy no longer share them. Path meshes are copied by their next save (write_mesh_file).
+void TerrainScatter::become_copy(const String &p_original) {
+	save_record(); // what is in memory goes to the files being copied
+	save_delta();
+	save_paint();
+	save_color();
+	auto new_id = [&](uint64_t p_salt) {
+		const uint64_t a = Time::get_singleton()->get_ticks_usec() ^ ((uint64_t)UtilityFunctions::randi() << 20) ^ (uint64_t)get_instance_id() ^ (p_salt << 7);
+		return String::num_uint64(sc::splitmix64(a), 16).lpad(16, "0");
+	};
+	int copied = 0;
+	auto copy_file = [&](const String &p_from, const String &p_to) {
+		if (p_from.is_empty() || p_to.is_empty() || p_from == p_to || !FileAccess::file_exists(p_from)) return;
+		DirAccess::make_dir_recursive_absolute(p_to.get_base_dir());
+		if (DirAccess::copy_absolute(p_from, p_to) == OK) copied++;
+		else UtilityFunctions::push_warning(String("TerrainScatter: could not copy '") + p_from + "' to '" + p_to + "'.");
+	};
+	const String rec = get_record_path(), dl = get_delta_path(), pt = get_paint_path(), cl = get_color_path();
+	scatter_uid = new_id(1);
+	copy_file(rec, get_record_path());
+	copy_file(dl, get_delta_path());
+	copy_file(pt, get_paint_path());
+	copy_file(cl, get_color_path());
+	int areas = 0;
+	for (TerrainArea *v : find_shapes()) { // areas and paths
+		if (v->get_area_uid().is_empty() || v->get_owner() != get_owner()) continue; // (in another scene file: not copied)
+		const String from = get_strokes_path(v->get_area_uid());
+		v->set_area_uid(new_id(2 + (uint64_t)areas++));
+		copy_file(from, get_strokes_path(v->get_area_uid()));
+	}
+	UtilityFunctions::print(String("TerrainScatter '") + String(get_name()) + "': this scene is a copy of " + p_original + ", so it got its own data ids (" +
+			String::num_int64(areas) + " area(s) and path(s)) and copies of " + String::num_int64(copied) +
+			" data file(s); the two scenes no longer share them. If both use the same Terrain3D data directory they still share the terrain itself.");
 }
 
 // Yellow warning icon in the scene tree (hover for the text). Needs no editor plugin.
@@ -2647,6 +2713,16 @@ void TerrainScatter::clear_all() {
 
 // ------------------------------------------------------------------ B5a: deleting the node removes its scatter
 void TerrainScatter::_notification(int p_what) {
+	if (p_what == NOTIFICATION_EDITOR_PRE_SAVE) { // 0.10.0: older files into their subfolders, as the scene is saved
+		move_legacy_files();
+		const String cur = own_scene_path(); // (Save As: still the old name here; checked after the save)
+		if (!cur.is_empty()) saved_scene = cur;
+		return;
+	}
+	if (p_what == NOTIFICATION_EDITOR_POST_SAVE) { // Save As: the scene has its new name once the save is done
+		callable_mp(this, &TerrainScatter::check_scene_copy).call_deferred(true);
+		return;
+	}
 	if (p_what == NOTIFICATION_EXIT_TREE) { // S1: drawn cells belong to this world
 		stream_clear();
 		stream_snap.reset();
@@ -3325,6 +3401,9 @@ void TerrainScatter::cancel_run() {
 
 // ------------------------------------------------------------------ B6: record, undo
 // The record lives next to the terrain data (one text file per TerrainScatter node, named after the node).
+// 0.10.0: there is always a folder (DEFAULT_DATA_DIR when neither data_directory nor the terrain data has one), so no
+// data ends up in the scene.
+static const char *DEFAULT_DATA_DIR = "res://terrain_scatter_data";
 String TerrainScatter::get_data_dir() const {
 	if (!data_directory.is_empty()) return data_directory.trim_suffix("/");
 	Object *terrain = get_terrain();
@@ -3332,19 +3411,71 @@ String TerrainScatter::get_data_dir() const {
 	String dir;
 	if (data && data->has_method("get_directory")) dir = data->call("get_directory");
 	if (dir.is_empty() && terrain && terrain->has_method("get_data_directory")) dir = terrain->call("get_data_directory");
-	return dir;
+	return dir.is_empty() ? String(DEFAULT_DATA_DIR) : dir.trim_suffix("/");
+}
+
+// 0.10.0: each kind of file has its own subfolder of the data folder. Files from before sit directly in the folder:
+// they are used where they are until the scene is saved, then moved into their subfolder (move_legacy_files), so the
+// scene on disk and its files always match (the saved scene's data_version then tells an older plugin to keep off).
+const char *const TerrainScatter::SUB_RECORDS = "scatter_records";
+const char *const TerrainScatter::SUB_TERRAIN = "scatter_terrain_changes";
+const char *const TerrainScatter::SUB_STROKES = "scatter_paint_strokes";
+const char *const TerrainScatter::SUB_MESHES = "scatter_path_meshes";
+String TerrainScatter::data_file(const char *p_sub, const String &p_name) const {
+	const String dir = get_data_dir();
+	if (dir.is_empty() || p_name.is_empty()) return String();
+	const String now = dir.path_join(p_sub).path_join(p_name), legacy = dir.path_join(p_name);
+	if (!FileAccess::file_exists(now) && FileAccess::file_exists(legacy)) return legacy;
+	return now;
+}
+
+// The files still directly in the data folder move into their subfolders (when the scene is saved). Everything waiting
+// in memory is written first, where it was read from, and is then known by its new place, so nothing is read again.
+void TerrainScatter::move_legacy_files() {
+	if (is_read_only() || !Engine::get_singleton()->is_editor_hint()) return;
+	save_record();
+	save_delta();
+	save_paint();
+	save_color();
+	const String dir = get_data_dir();
+	int moved = 0;
+	auto move = [&](const String &p_from, const char *p_sub) {
+		if (p_from.is_empty() || p_from.get_base_dir() != dir || !FileAccess::file_exists(p_from)) return p_from;
+		const String to = dir.path_join(p_sub).path_join(p_from.get_file());
+		DirAccess::make_dir_recursive_absolute(to.get_base_dir());
+		if (FileAccess::file_exists(to)) DirAccess::remove_absolute(to);
+		Error e = DirAccess::rename_absolute(p_from, to);
+		if (e != OK && DirAccess::copy_absolute(p_from, to) == OK) e = DirAccess::remove_absolute(p_from);
+		if (e != OK) {
+			UtilityFunctions::push_warning(String("TerrainScatter: could not move '") + p_from + "' to '" + to + "'.");
+			return p_from;
+		}
+		moved++;
+		return to;
+	};
+	const String rec = move(get_record_path(), SUB_RECORDS);
+	if (record_loaded && !record_loaded_path.is_empty() && record_loaded_path.get_file() == rec.get_file()) record_loaded_path = rec;
+	const String dl = move(get_delta_path(), SUB_TERRAIN);
+	if (delta_loaded && !delta_loaded_path.is_empty() && delta_loaded_path.get_file() == dl.get_file()) delta_loaded_path = dl;
+	const String pt = move(get_paint_path(), SUB_TERRAIN);
+	if (paint_loaded && !paint_loaded_path.is_empty() && paint_loaded_path.get_file() == pt.get_file()) paint_loaded_path = pt;
+	const String cl = move(get_color_path(), SUB_TERRAIN);
+	if (color_loaded && !color_loaded_path.is_empty() && color_loaded_path.get_file() == cl.get_file()) color_loaded_path = cl;
+	for (TerrainArea *v : find_volumes())
+		if (!Object::cast_to<TerrainPath>(v)) move(get_strokes_path(v->get_area_uid()), SUB_STROKES);
+	// (path meshes: the scene refers to their file, so each path writes its mesh to the subfolder itself when saved)
+	if (moved) UtilityFunctions::print(String("TerrainScatter '") + String(get_name()) + "': moved " + String::num_int64(moved) + " data file(s) into subfolders of " + dir + ".");
 }
 
 String TerrainScatter::get_path_mesh_path(const String &p_area_uid) const {
 	const String dir = get_data_dir();
 	if (dir.is_empty() || p_area_uid.is_empty()) return String();
-	return dir.path_join(String("scatter_mesh_") + p_area_uid + ".res");
+	return dir.path_join(SUB_MESHES).path_join(String("scatter_mesh_") + p_area_uid + ".res"); // (TerrainPath::write_mesh_file moves an older one)
 }
 
 String TerrainScatter::get_strokes_path(const String &p_area_uid) const {
-	const String dir = get_data_dir();
-	if (dir.is_empty() || p_area_uid.is_empty()) return String();
-	return dir.path_join(String("scatter_strokes_") + p_area_uid + ".dat");
+	if (p_area_uid.is_empty()) return String();
+	return data_file(SUB_STROKES, String("scatter_strokes_") + p_area_uid + ".dat");
 }
 
 // P2: a new folder takes this node's files along (saved first, so nothing waiting in memory is lost); a file already
@@ -3374,10 +3505,10 @@ void TerrainScatter::set_data_directory(const String &p) {
 	std::vector<String> after;
 	files(after);
 	const String dir = get_data_dir();
-	if (!dir.is_empty()) DirAccess::make_dir_recursive_absolute(dir);
 	int moved = 0;
 	for (size_t i = 0; i < before.size() && i < after.size(); i++) {
 		if (before[i].is_empty() || after[i].is_empty() || before[i] == after[i] || !FileAccess::file_exists(before[i])) continue;
+		DirAccess::make_dir_recursive_absolute(after[i].get_base_dir());
 		if (FileAccess::file_exists(after[i])) DirAccess::remove_absolute(after[i]);
 		Error e = DirAccess::rename_absolute(before[i], after[i]);
 		if (e != OK && DirAccess::copy_absolute(before[i], after[i]) == OK) e = DirAccess::remove_absolute(before[i]);
@@ -3390,8 +3521,8 @@ void TerrainScatter::set_data_directory(const String &p) {
 String TerrainScatter::get_record_path() const {
 	const String dir = get_data_dir();
 	if (dir.is_empty()) return String(); // terrain data not saved yet
-	if (scatter_uid.is_empty()) return dir.path_join(String("scatter_record_") + String(get_name()) + ".txt"); // game without an id
-	return dir.path_join(String("scatter_record_") + scatter_uid + ".txt"); // D7: stable id, survives renames
+	if (scatter_uid.is_empty()) return data_file(SUB_RECORDS, String("scatter_record_") + String(get_name()) + ".txt"); // game without an id
+	return data_file(SUB_RECORDS, String("scatter_record_") + scatter_uid + ".txt"); // D7: stable id, survives renames
 }
 
 void TerrainScatter::load_record() {
@@ -3404,7 +3535,7 @@ void TerrainScatter::load_record() {
 	String read_path = path;
 	if (!path.is_empty() && !FileAccess::file_exists(path)) {
 		// D7: records used to be named after the node; read the old file once (the next save uses the id)
-		const String legacy = path.get_base_dir().path_join(String("scatter_record_") + String(get_name()) + ".txt");
+		const String legacy = get_data_dir().path_join(String("scatter_record_") + String(get_name()) + ".txt");
 		if (FileAccess::file_exists(legacy)) {
 			read_path = legacy;
 			record_dirty = true;
@@ -3431,6 +3562,7 @@ void TerrainScatter::save_record() {
 		}
 		return;
 	}
+	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 	if (f.is_null()) {
 		UtilityFunctions::push_warning(String("TerrainScatter: could not write the scatter record '") + path + "'.");
@@ -3717,11 +3849,12 @@ bool TerrainScatter::terrain_changes_active() const {
 	return terrain_changes && (Engine::get_singleton()->is_editor_hint() || test_override);
 }
 
+String TerrainScatter::terrain_file_name(const char *p_kind) const {
+	return String("scatter_terrain_") + p_kind + "_" + (scatter_uid.is_empty() ? String(get_name()) : scatter_uid) + ".dat";
+}
+
 String TerrainScatter::get_delta_path() const {
-	const String rec = get_record_path();
-	if (rec.is_empty()) return String();
-	const String id = scatter_uid.is_empty() ? String(get_name()) : scatter_uid;
-	return rec.get_base_dir().path_join(String("scatter_terrain_delta_") + id + ".dat");
+	return data_file(SUB_TERRAIN, terrain_file_name("delta"));
 }
 
 void TerrainScatter::load_delta() {
@@ -3761,6 +3894,7 @@ void TerrainScatter::save_delta() {
 		delta_dirty = false;
 		return;
 	}
+	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 	if (f.is_null()) {
 		UtilityFunctions::push_warning(String("TerrainScatter: could not write the terrain-change record '") + path + "'.");
@@ -3901,8 +4035,7 @@ void TerrainScatter::flush_ground(Object *p_terrain) {
 
 // ------------------------------------------------------------------ D2: ground paint
 String TerrainScatter::get_paint_path() const {
-	const String d = get_delta_path();
-	return d.is_empty() ? String() : d.replace("scatter_terrain_delta_", "scatter_terrain_paint_");
+	return data_file(SUB_TERRAIN, terrain_file_name("paint"));
 }
 
 void TerrainScatter::load_paint() {
@@ -3935,6 +4068,7 @@ void TerrainScatter::save_paint() {
 		paint_dirty = false;
 		return;
 	}
+	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 	if (f.is_null()) {
 		UtilityFunctions::push_warning(String("TerrainScatter: could not write the ground-paint record '") + path + "'.");
@@ -4332,6 +4466,9 @@ void TerrainScatter::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_scatter_uid", "uid"), &TerrainScatter::set_scatter_uid);
 	ClassDB::bind_method(D_METHOD("get_scatter_uid"), &TerrainScatter::get_scatter_uid);
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "scatter_uid", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_scatter_uid", "get_scatter_uid");
+	ClassDB::bind_method(D_METHOD("set_saved_scene", "path"), &TerrainScatter::set_saved_scene);
+	ClassDB::bind_method(D_METHOD("get_saved_scene"), &TerrainScatter::get_saved_scene);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "saved_scene", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_saved_scene", "get_saved_scene"); // 0.10.0
 	ClassDB::bind_method(D_METHOD("get_stack_index"), &TerrainScatter::get_stack_index);
 	ClassDB::bind_method(D_METHOD("get_upstream_layer_names"), &TerrainScatter::get_upstream_layer_names);
 	ClassDB::bind_method(D_METHOD("get_layer_choices", "other_nodes"), &TerrainScatter::get_layer_choices);

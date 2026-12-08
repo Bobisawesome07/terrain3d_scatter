@@ -240,7 +240,7 @@
 			The strokes, one [PackedByteArray] each. Edit them by painting or with [method add_stroke]. When the TerrainScatter has a data folder ([member TerrainScatter.data_directory], or the Terrain3D data directory), they are saved in [code]scatter_strokes_&lt;area_uid&gt;.dat[/code] there when the scene is saved, not in the scene: collapsed strokes can be hundreds of megabytes as scene text.
 		</member>
 		<member name="area_uid" type="String" setter="set_area_uid" getter="get_area_uid" default="&quot;&quot;">
-			Names this area's strokes file. Set when the strokes are first saved; a copy of the area gets its own.
+			Names this area's data files (its strokes; for a path, its mesh). Set when they are first saved; a copy of the area, or of the scene it is saved in, gets its own.
 		</member>
 		<member name="strokes_in_file" type="bool" setter="set_strokes_in_file" getter="get_strokes_in_file" default="false">
 			Whether the saved scene keeps this area's strokes in its strokes file (see [member strokes]).

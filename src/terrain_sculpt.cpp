@@ -822,8 +822,7 @@ int TerrainScatter::remove_empty_added_regions() {
 
 // ------------------------------------------------------------------ colour record
 String TerrainScatter::get_color_path() const {
-	const String d = get_delta_path();
-	return d.is_empty() ? String() : d.replace("scatter_terrain_delta_", "scatter_terrain_color_");
+	return data_file(SUB_TERRAIN, terrain_file_name("color"));
 }
 
 void TerrainScatter::load_color() {
@@ -856,6 +855,7 @@ void TerrainScatter::save_color() {
 		color_dirty = false;
 		return;
 	}
+	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 	if (f.is_null()) {
 		UtilityFunctions::push_warning(String("TerrainScatter: could not write the colour record '") + path + "'.");

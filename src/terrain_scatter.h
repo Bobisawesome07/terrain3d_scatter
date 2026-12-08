@@ -245,6 +245,13 @@ private:
 	// S1: set while the stream snapshot is built: only stream_near_camera layers emit, on the terrain as it is now
 	bool stream_build = false;
 	void ensure_uid();
+	// 0.10.0: a scene saved as a copy (Save As, a duplicated .tscn) carries the original's ids, so both would use the same
+	// data files. saved_scene: the scene file this node was last saved in; opening (or saving) it under another name
+	// while that file still has these ids makes this node and its areas take new ids, with copies of their files.
+	String saved_scene;
+	String own_scene_path() const;
+	void check_scene_copy(bool p_after_save);
+	void become_copy(const String &p_original);
 	// Mesh ids this node's profiles list, before removing the ones earlier nodes own.
 	std::vector<int> raw_owned_ids() const;
 	// D7 shared meshes: copies the scenes of the other nodes that use this snapshot's mesh ids into snap.partners.
@@ -524,6 +531,14 @@ public:
 	String get_data_dir() const; // the folder in use ("" = nowhere yet: terrain data not saved, no data_directory)
 	String get_strokes_path(const String &p_area_uid) const;
 	String get_path_mesh_path(const String &p_area_uid) const; // 0.10.0: a TerrainPath's surface mesh
+	// 0.10.0: subfolders of the data folder, one per kind of file
+	static const char *const SUB_RECORDS;
+	static const char *const SUB_TERRAIN;
+	static const char *const SUB_STROKES;
+	static const char *const SUB_MESHES;
+	String data_file(const char *p_sub, const String &p_name) const; // in its subfolder, or where an older one still is
+	String terrain_file_name(const char *p_kind) const; // scatter_terrain_<kind>_<id>.dat
+	void move_legacy_files();
 	bool strokes_missing_warned = false;
 	// Phase 4 A1: legacy. Profiles live on the TerrainAreas; a profile set here (old scene, script) is moved onto the
 	// Scatter areas without one as soon as the node is in the tree, then this is empty again.
@@ -626,6 +641,8 @@ public:
 	// D7: queue cells for a re-scatter (used by an earlier node whose output changed). Cells outside the volumes are cheap.
 	void mark_cells_dirty(const std::set<std::pair<int, int>> &p_cells, const char *p_reason);
 	String get_scatter_uid() const { return scatter_uid; }
+	void set_saved_scene(const String &v) { saved_scene = v; }
+	String get_saved_scene() const { return saved_scene; }
 	void set_scatter_uid(const String &v) { scatter_uid = v; }
 	// B5b: names of the isolated layers in this node's profile and its volumes' profiles (empty = none isolated).
 	PackedStringArray get_isolated_layer_names() const;
