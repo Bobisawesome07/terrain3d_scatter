@@ -215,6 +215,11 @@ PackedStringArray TerrainArea::_get_configuration_warnings() const {
 		if (!missing.is_empty()) w.push_back(String("Brush not found: ") + String(", ").join(missing) + ". A round brush is used instead. Put the file back in addons/terrain_3d/brushes or your own brush folder.");
 		if (bad_texture >= 0) w.push_back(String("A stroke paints texture ") + String::num_int64(bad_texture) + ", which is not in the terrain's assets.");
 		if (stamp_count > 200000) w.push_back(String("This area has ") + String::num_int64(stamp_count) + " brush stamps, so it gets slow to update and large to save. Use Collapse strokes, or continue in a new area.");
+		else if (effective_stamps > 1000000) w.push_back(String("The layers' Stamps settings make ") + String::num_int64(effective_stamps) + " brush stamps to apply, so this area gets slow to update. Lower Stamps, or use Collapse strokes.");
+		if (!paint_layers.is_empty()) {
+			Ref<ScatterPaintLayer> l = paint_layers[std::max(0, std::min(active_paint_layer, (int)paint_layers.size() - 1))];
+			if (l.is_valid() && !l->get_enabled()) w.push_back(String("The active paint layer '") + l->get_layer_name() + "' is off: turn it on to paint into it.");
+		}
 	}
 	return w;
 }
@@ -317,7 +322,10 @@ void TerrainArea::_notification(int p_what) {
 			if (Engine::get_singleton()->is_editor_hint()) callable_mp(this, &TerrainArea::check_uid_clash).call_deferred();
 		}
 	}
-	if (p_what == NOTIFICATION_EDITOR_PRE_SAVE) write_strokes_file();
+	if (p_what == NOTIFICATION_EDITOR_PRE_SAVE) {
+		prune_deleted_layer_strokes();
+		write_strokes_file();
+	}
 	if (p_what == NOTIFICATION_EDITOR_POST_SAVE) saving_external = false;
 	if (p_what == NOTIFICATION_PROCESS && wind_follow_sky3d && !path_node) {
 		sky3d_poll -= (float)get_process_delta_time();
@@ -551,6 +559,16 @@ void TerrainArea::_validate_property(PropertyInfo &p_property) const {
 	}
 	else if (n == StringName("affect_all_layers")) hide = mode != 1 && mode != 2 && mode != 4;
 	else if (n == StringName("affected_layers")) hide = !picks_layers();
+	else if (n == StringName("paint_layers")) hide = mode != 3 || path_node;
+	else if (n == StringName("active_paint_layer")) {
+		hide = mode != 3 || path_node || paint_layers.is_empty();
+		PackedStringArray names;
+		for (int i = 0; i < paint_layers.size(); i++) {
+			Ref<ScatterPaintLayer> l = paint_layers[i];
+			names.push_back((l.is_valid() ? l->get_layer_name() : String("Layer")).replace(",", " ").replace(":", " "));
+		}
+		p_property.hint_string = String(",").join(names);
+	}
 	else if (n == StringName("amount") || n == StringName("apply_order") || n == StringName("clip_to_outline") || n == StringName("respect_protect") || n == StringName("add_regions") || n == StringName("fill_tool")) hide = mode != 3 || path_node;
 	else if (n == StringName("fill_strength") || n == StringName("fill_brush")) hide = mode != 3 || fill_tool == 0;
 	else if (n == StringName("fill_height")) hide = mode != 3 || (fill_tool != 1 && fill_tool != 2);
@@ -595,6 +613,7 @@ void TerrainArea::set_strokes(const Array &p_strokes) {
 		strokes.push_back(b);
 		append_parsed(b);
 	}
+	rebuild_effective();
 	notify_changed();
 }
 
@@ -602,6 +621,7 @@ void TerrainArea::push_stroke(const PackedByteArray &p_bytes) {
 	strokes_dirty = true;
 	strokes.push_back(p_bytes);
 	append_parsed(p_bytes);
+	rebuild_effective();
 	notify_changed();
 }
 
@@ -612,7 +632,160 @@ void TerrainArea::pop_stroke() {
 	strokes.remove_at(strokes.size() - 1);
 	parsed.pop_back();
 	parsed_hash.pop_back();
+	rebuild_effective();
 	notify_changed();
+}
+
+// ------------------------------------------------------------------ paint layers
+void ScatterPaintLayer::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_layer_name", "value"), &ScatterPaintLayer::set_layer_name);
+	ClassDB::bind_method(D_METHOD("get_layer_name"), &ScatterPaintLayer::get_layer_name);
+	ClassDB::bind_method(D_METHOD("set_enabled", "value"), &ScatterPaintLayer::set_enabled);
+	ClassDB::bind_method(D_METHOD("get_enabled"), &ScatterPaintLayer::get_enabled);
+	ClassDB::bind_method(D_METHOD("set_stamps", "value"), &ScatterPaintLayer::set_stamps);
+	ClassDB::bind_method(D_METHOD("get_stamps"), &ScatterPaintLayer::get_stamps);
+	ClassDB::bind_method(D_METHOD("set_strength", "value"), &ScatterPaintLayer::set_strength);
+	ClassDB::bind_method(D_METHOD("get_strength"), &ScatterPaintLayer::get_strength);
+	ClassDB::bind_method(D_METHOD("set_layer_id", "value"), &ScatterPaintLayer::set_layer_id);
+	ClassDB::bind_method(D_METHOD("get_layer_id"), &ScatterPaintLayer::get_layer_id);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "layer_name"), "set_layer_name", "get_layer_name");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "get_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "stamps", PROPERTY_HINT_RANGE, "1,100,1,or_greater"), "set_stamps", "get_stamps");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "strength", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_strength", "get_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "layer_id", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_layer_id", "get_layer_id");
+}
+
+static std::vector<sc::SculptLayer> layer_params(const Array &p_layers) {
+	std::vector<sc::SculptLayer> out;
+	for (int i = 0; i < p_layers.size(); i++) {
+		Ref<ScatterPaintLayer> l = p_layers[i];
+		if (l.is_null()) continue;
+		out.push_back({ l->get_layer_id(), l->get_enabled(), l->get_stamps(), l->get_strength() });
+	}
+	return out;
+}
+
+void TerrainArea::rebuild_effective() {
+	effective.clear();
+	effective_hash.clear();
+	effective_stamps = 0;
+	std::vector<int> ids;
+	ids.reserve(parsed.size());
+	for (const auto &s : parsed) ids.push_back(s->layer);
+	for (const sc::SculptStep &st : sc::sculpt_order(ids, layer_params(paint_layers))) {
+		const auto &s = parsed[st.index];
+		if (st.stamps == 1 && st.strength == 1.f) effective.push_back(s); // as painted: shared, no copy
+		else effective.push_back(std::make_shared<const sc::SculptStroke>(sc::sculpt_effective(*s, st.stamps, st.strength)));
+		effective_hash.push_back(sc::sculpt_effective_hash(parsed_hash[st.index], st.stamps, st.strength));
+		effective_stamps += (int64_t)effective.back()->stamps.size();
+	}
+}
+
+int TerrainArea::next_paint_layer_id() const {
+	int id = 0; // the first layer gets 0: the strokes painted before there were layers are its
+	bool taken = true;
+	while (taken) {
+		taken = false;
+		for (int i = 0; i < paint_layers.size() && !taken; i++) {
+			Ref<ScatterPaintLayer> l = paint_layers[i];
+			taken = l.is_valid() && l->get_layer_id() == id;
+		}
+		if (taken) id++;
+	}
+	return id;
+}
+
+void TerrainArea::set_paint_layers(const Array &v) {
+	const Callable cb = callable_mp(this, &TerrainArea::on_paint_layer_changed);
+	for (int i = 0; i < paint_layers.size(); i++) {
+		Ref<ScatterPaintLayer> l = paint_layers[i];
+		if (l.is_valid() && l->is_connected("changed", cb)) l->disconnect("changed", cb);
+	}
+	paint_layers = Array();
+	for (int i = 0; i < v.size(); i++) {
+		Ref<ScatterPaintLayer> l = v[i];
+		if (l.is_null()) { // an empty slot from the inspector's Add: a new layer
+			l.instantiate();
+			l->set_layer_name(String("Layer ") + String::num_int64(i + 1));
+		}
+		bool shared = false; // the same resource twice (a duplicated slot): the copy is a new layer
+		for (int k = 0; k < paint_layers.size() && !shared; k++) shared = paint_layers[k] == Variant(l);
+		if (shared) l = l->duplicate();
+		for (int k = 0; k < paint_layers.size() && l->get_layer_id() >= 0; k++) {
+			Ref<ScatterPaintLayer> o = paint_layers[k];
+			if (o.is_valid() && o->get_layer_id() == l->get_layer_id()) l->set_layer_id(-1); // a copy of a layer: its own strokes
+		}
+		if (l->get_layer_id() < 0) l->set_layer_id(next_paint_layer_id());
+		paint_layers.push_back(l);
+		if (!l->is_connected("changed", cb)) l->connect("changed", cb);
+	}
+	active_paint_layer = std::max(0, std::min(active_paint_layer, (int)paint_layers.size() - 1));
+	paint_layer_names = String();
+	for (int i = 0; i < paint_layers.size(); i++) paint_layer_names += Ref<ScatterPaintLayer>(paint_layers[i])->get_layer_name() + "\n";
+	rebuild_effective();
+	notify_property_list_changed();
+	notify_changed();
+}
+
+void TerrainArea::on_paint_layer_changed() {
+	rebuild_effective();
+	// Only a renamed layer needs the inspector rebuilt (the active layer's list shows the names): rebuilding it on every
+	// change folds up the layer being edited, mid-drag.
+	String names;
+	for (int i = 0; i < paint_layers.size(); i++) {
+		Ref<ScatterPaintLayer> l = paint_layers[i];
+		names += (l.is_valid() ? l->get_layer_name() : String()) + "\n";
+	}
+	if (names != paint_layer_names) {
+		paint_layer_names = names;
+		notify_property_list_changed();
+	}
+	notify_changed();
+}
+
+void TerrainArea::set_active_paint_layer(int v) {
+	active_paint_layer = std::max(0, std::min(v, (int)paint_layers.size() - 1));
+}
+
+int TerrainArea::get_active_layer_id() const {
+	if (paint_layers.is_empty()) return 0;
+	Ref<ScatterPaintLayer> l = paint_layers[std::max(0, std::min(active_paint_layer, (int)paint_layers.size() - 1))];
+	return l.is_valid() ? l->get_layer_id() : 0;
+}
+
+bool TerrainArea::get_layer_effect(int p_layer_id, int &r_stamps, float &r_strength) const {
+	r_stamps = 1;
+	r_strength = 1.f;
+	if (paint_layers.is_empty()) return true;
+	for (const sc::SculptLayer &l : layer_params(paint_layers)) {
+		if (l.id != p_layer_id) continue;
+		r_stamps = std::max(1, std::min(l.stamps, sc::SCULPT_MAX_STAMPS));
+		r_strength = std::max(0.f, l.strength);
+		return l.enabled;
+	}
+	return false;
+}
+
+uint64_t TerrainArea::effective_stroke_hash(uint64_t p_hash, int p_layer_id) const {
+	int n = 1;
+	float k = 1.f;
+	get_layer_effect(p_layer_id, n, k);
+	return sc::sculpt_effective_hash(p_hash, n, k);
+}
+
+// Strokes of layers that were deleted stay until the scene is saved, so undoing the deletion brings them back.
+void TerrainArea::prune_deleted_layer_strokes() {
+	if (paint_layers.is_empty() || strokes_pending) return;
+	TerrainScatter *ts = is_inside_tree() ? get_scatter() : nullptr;
+	if (ts && ts->is_read_only()) return; // a newer plugin's data: changed by nothing
+	const std::vector<sc::SculptLayer> layers = layer_params(paint_layers);
+	Array keep;
+	for (size_t i = 0; i < parsed.size(); i++) {
+		bool known = false;
+		for (const sc::SculptLayer &l : layers) known = known || l.id == parsed[i]->layer;
+		if (known) keep.push_back(strokes[(int64_t)i]);
+	}
+	if (keep.size() != strokes.size()) set_strokes(keep);
 }
 
 // ------------------------------------------------------------------ P2: strokes file
@@ -774,6 +947,7 @@ void TerrainArea::add_stroke(int p_tool, const PackedVector3Array &p_points, con
 	s.ah = a.y;
 	s.bh = b.y;
 	const float rot = (float)(double)p_settings.get("rotation", 0.0);
+	s.layer = get_active_layer_id();
 	for (int i = 0; i < p_points.size(); i++) {
 		sc::SculptStamp st;
 		xf.to_local(p_points[i].x, p_points[i].z, st.x, st.z);
@@ -932,6 +1106,12 @@ void TerrainArea::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "amount", PROPERTY_HINT_RANGE, "-10,10,0.01,or_less,or_greater"), "set_amount", "get_amount");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "apply_order", PROPERTY_HINT_ENUM, "Before paths,After paths"), "set_apply_order", "get_apply_order");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clip_to_outline"), "set_clip_to_outline", "get_clip_to_outline");
+	ClassDB::bind_method(D_METHOD("set_paint_layers", "layers"), &TerrainArea::set_paint_layers);
+	ClassDB::bind_method(D_METHOD("get_paint_layers"), &TerrainArea::get_paint_layers);
+	ClassDB::bind_method(D_METHOD("set_active_paint_layer", "index"), &TerrainArea::set_active_paint_layer);
+	ClassDB::bind_method(D_METHOD("get_active_paint_layer"), &TerrainArea::get_active_paint_layer);
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "paint_layers", PROPERTY_HINT_TYPE_STRING, String::num_int64(Variant::OBJECT) + "/" + String::num_int64(PROPERTY_HINT_RESOURCE_TYPE) + ":ScatterPaintLayer"), "set_paint_layers", "get_paint_layers");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "active_paint_layer", PROPERTY_HINT_ENUM, ""), "set_active_paint_layer", "get_active_paint_layer");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "respect_protect"), "set_respect_protect", "get_respect_protect");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "add_regions"), "set_add_regions", "get_add_regions");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "edge_falloff", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:m"), "set_edge_falloff", "get_edge_falloff");

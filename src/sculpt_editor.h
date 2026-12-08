@@ -121,7 +121,8 @@ private:
 	TextureRect *preview = nullptr;
 	Label *preview_name = nullptr, *info = nullptr;
 	EditorSpinSlider *size = nullptr, *strength = nullptr, *gamma = nullptr, *height = nullptr, *spin = nullptr, *wetness = nullptr, *amount = nullptr;
-	OptionButton *spin_mode = nullptr, *order = nullptr;
+	OptionButton *spin_mode = nullptr, *order = nullptr, *layer = nullptr;
+	String layer_signature; // the layer names the dropdown was filled with
 	VBoxContainer *texture_box = nullptr; // the chosen texture's name over a grid of thumbnails
 	Label *texture_name = nullptr;
 	HFlowContainer *texture_grid = nullptr;
@@ -152,6 +153,7 @@ private:
 	void on_pick(int p_what);
 	void on_amount(double p_value);
 	void on_order(int p_index);
+	void on_layer(int p_index);
 	void on_clip(bool p_on);
 	void on_action(int p_action);
 	void on_collapse_confirmed();

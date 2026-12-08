@@ -649,6 +649,7 @@ public:
 	// from p_from on and shows them at once. end: the stroke was committed (p_keep, with its bytes' hash) or dropped.
 	bool sculpt_live_begin(TerrainArea *p_area, int p_tool);
 	void sculpt_live_stamps(TerrainArea *p_area, const sc::SculptStroke &p_stroke, size_t p_from);
+	void sculpt_live_layer_stamps(TerrainArea *p_area, const sc::SculptStroke &p_stroke, size_t p_from); // p_stroke as its layer applies it
 	void sculpt_live_end(TerrainArea *p_area, bool p_keep, uint64_t p_hash);
 	bool is_sculpting() const { return sculpt_live_id != 0; }
 	// The strokes (and fill) of an area as one stored height stroke, for Collapse strokes. Empty when there is nothing.

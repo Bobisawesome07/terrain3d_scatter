@@ -109,7 +109,7 @@ std::shared_ptr<SculptCache> TerrainScatter::ensure_sculpt(TerrainArea *p_area, 
 	if (p_area->sculpt_cache && p_area->sculpt_cache->live) return p_area->sculpt_cache; // a stroke is in it: leave it alone
 	const float vs = r_snap.vertex_spacing;
 	const sc::SculptXform xf = p_area->get_sculpt_xform();
-	const auto &strokes = p_area->get_parsed_strokes();
+	const auto &strokes = p_area->get_effective_strokes(); // layer order, as the layers change them
 	const PackedVector2Array poly = p_area->get_polygon_xz();
 
 	sc::SculptRect rect = p_area->sculpt_reserve;
@@ -240,7 +240,7 @@ std::shared_ptr<SculptCache> TerrainScatter::ensure_sculpt(TerrainArea *p_area, 
 		const float a = cache->field.base[i], b = f.base[i];
 		same = (std::isnan(a) && std::isnan(b)) || std::fabs(a - b) <= BASE_TOLERANCE;
 	}
-	const std::vector<uint64_t> &hashes = p_area->get_stroke_hashes();
+	const std::vector<uint64_t> &hashes = p_area->get_effective_hashes();
 	if (same) same = cache->hashes.size() <= hashes.size() && std::equal(cache->hashes.begin(), cache->hashes.end(), hashes.begin());
 
 	uint64_t wkey = hash_bytes(hash_value(hash_value(7ull, p_area->get_feather()), rect), poly.ptr(), (size_t)poly.size() * sizeof(Vector2));
@@ -447,7 +447,20 @@ bool TerrainScatter::sculpt_live_begin(TerrainArea *p_area, int p_tool) {
 	return true;
 }
 
-void TerrainScatter::sculpt_live_stamps(TerrainArea *p_area, const sc::SculptStroke &p_stroke, size_t p_from) {
+// The stroke being painted, as its layer will apply it (stamps repeated, strength scaled), so what you see while
+// painting is what stays.
+void TerrainScatter::sculpt_live_stamps(TerrainArea *p_area, const sc::SculptStroke &p_raw, size_t p_raw_from) {
+	int n = 1;
+	float k = 1.f;
+	if (!p_area || !p_area->get_layer_effect(p_raw.layer, n, k)) return; // its layer is off: begin_stroke refuses that
+	if (n == 1 && k == 1.f) {
+		sculpt_live_layer_stamps(p_area, p_raw, p_raw_from);
+		return;
+	}
+	sculpt_live_layer_stamps(p_area, sc::sculpt_effective(p_raw, n, k), p_raw_from * (size_t)n);
+}
+
+void TerrainScatter::sculpt_live_layer_stamps(TerrainArea *p_area, const sc::SculptStroke &p_stroke, size_t p_from) {
 	if (!p_area || p_area->get_instance_id() != sculpt_live_id || p_from >= p_stroke.stamps.size()) return;
 	SculptCache *cache = p_area->sculpt_cache.get();
 	const sc::SculptXform xf = p_area->get_sculpt_xform();
@@ -622,7 +635,7 @@ PackedByteArray TerrainScatter::sculpt_collapse(TerrainArea *p_area) {
 	PackedByteArray out;
 	if (!p_area || sculpt_live_id) return out;
 	bool heights = p_area->get_fill_tool() > 0;
-	for (const auto &s : p_area->get_parsed_strokes()) heights = heights || sc::sculpt_is_height(s->tool);
+	for (const auto &s : p_area->get_effective_strokes()) heights = heights || sc::sculpt_is_height(s->tool);
 	if (!heights || !build_snapshot(true) || !p_area->sculpt_cache || !p_area->sculpt_cache->valid) return out;
 	const sc::SculptField &f = p_area->sculpt_cache->field;
 	const sc::SculptXform xf = p_area->get_sculpt_xform();
@@ -751,7 +764,7 @@ int TerrainScatter::sculpt_add_regions_for(const TerrainArea *p_area) {
 	int added = sculpt_add_regions(p_area->get_bounds(), p_area->get_polygon_xz());
 	if (p_area->get_clip_to_outline()) return added; // the strokes stay inside the outline
 	const sc::SculptXform xf = p_area->get_sculpt_xform();
-	for (const auto &s : p_area->get_parsed_strokes()) {
+	for (const auto &s : p_area->get_effective_strokes()) {
 		const sc::SculptRect r = sc::sculpt_stroke_rect(*s, xf, 1.f);
 		if (r.empty()) continue;
 		added += sculpt_add_regions(AABB(Vector3(r.x0, 0, r.z0), Vector3(r.x1 - r.x0, 1, r.z1 - r.z0)));

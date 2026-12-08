@@ -62,7 +62,7 @@
 			<param index="1" name="points" type="PackedVector3Array" />
 			<param index="2" name="settings" type="Dictionary" default="{}" />
 			<description>
-				Adds a paint stroke with one stamp per world position in [param points]. [param tool]: 0 Raise, 1 Lower, 2 Smooth, 3 Height, 4 Slope, 5 Paint texture, 6 Spray texture, 7 Autoshader, 8 Color, 9 Wetness, 10 Holes, 11 Navigation. [param settings] keys (all optional): [code]size[/code], [code]strength[/code] (1 = 100 %, may be higher), [code]gamma[/code], [code]brush[/code] (file name), [code]rotation[/code], [code]height[/code], [code]subtract[/code], [code]texture[/code], [code]color[/code], [code]wetness[/code] (-1 to 1), [code]slope_from[/code], [code]slope_to[/code]. Not an undo step by itself.
+				Adds a paint stroke with one stamp per world position in [param points]. [param tool]: 0 Raise, 1 Lower, 2 Smooth, 3 Height, 4 Slope, 5 Paint texture, 6 Spray texture, 7 Autoshader, 8 Color, 9 Wetness, 10 Holes, 11 Navigation. [param settings] keys (all optional): [code]size[/code], [code]strength[/code] (1 = 100 %, may be higher), [code]gamma[/code], [code]brush[/code] (file name), [code]rotation[/code], [code]height[/code], [code]subtract[/code], [code]texture[/code], [code]color[/code], [code]wetness[/code] (-1 to 1), [code]slope_from[/code], [code]slope_to[/code]. The stroke goes into [member active_paint_layer]. Not an undo step by itself.
 			</description>
 		</method>
 		<method name="clear_strokes">
@@ -193,6 +193,12 @@
 		</member>
 		<member name="baked_bounds" type="AABB" setter="set_baked_bounds" getter="get_baked_bounds" default="AABB(0, 0, 0, 0, 0, 0)">
 			Internal. The footprint this volume last scattered, so moving or shrinking it can clear what it left behind.
+		</member>
+		<member name="active_paint_layer" type="int" setter="set_active_paint_layer" getter="get_active_paint_layer" default="0">
+			Paint mode, with [member paint_layers]: the layer new strokes go into (the index in the list). Also in the paint panel's Layer list.
+		</member>
+		<member name="paint_layers" type="Array" setter="set_paint_layers" getter="get_paint_layers" default="[]">
+			Paint mode: [ScatterPaintLayer]s, each a group of strokes that can be turned off, repeated ([member ScatterPaintLayer.stamps]) or scaled ([member ScatterPaintLayer.strength]). Add one with [b]Add Element[/b]; new strokes go into [member active_paint_layer]. Layers apply in list order. Empty (the default): all strokes apply as painted, as before there were layers. Painting into an area without layers adds "Layer 1" first (in the same undo step); the first layer, added either way, holds the strokes painted before. Removing a layer removes its strokes: until the scene is saved, undo brings them back. [b]Collapse strokes[/b] puts its result into a new first layer, "Collapsed", and keeps the strokes of layers that are off.
 		</member>
 		<member name="amount" type="float" setter="set_amount" getter="get_amount" default="1.0">
 			Scales what this area does to the heights: 1 as painted, 0.5 half, 0 off, -1 upside down (hills become pits). The slider goes from -10 to 10; type a larger value to go further (up to 1000): a stroke that raises the ground 5 m becomes a 150 m mountain at 30, steeper in the same proportion. Paint strokes are not scaled.

@@ -23,6 +23,33 @@ using namespace godot;
 
 class TerrainScatter;
 
+// A paint area's layer (TerrainArea.paint_layers): a group of strokes. Strokes go into the area's active layer; layers
+// apply in list order. Turn one off, delete it (its strokes go with it), repeat its stamps or scale its strength.
+class ScatterPaintLayer : public Resource {
+	GDCLASS(ScatterPaintLayer, Resource);
+
+public:
+	String layer_name = "Layer";
+	bool enabled = true;
+	int stamps = 1;
+	float strength = 1.f;
+	int layer_id = -1; // which strokes are its (sc::SculptStroke::layer); given by the area, unique within it
+
+	void set_layer_name(const String &v) { layer_name = v; emit_changed(); }
+	String get_layer_name() const { return layer_name; }
+	void set_enabled(bool v) { enabled = v; emit_changed(); }
+	bool get_enabled() const { return enabled; }
+	void set_stamps(int v) { stamps = std::max(1, std::min(v, sc::SCULPT_MAX_STAMPS)); emit_changed(); }
+	int get_stamps() const { return stamps; }
+	void set_strength(float v) { strength = std::max(0.f, v); emit_changed(); }
+	float get_strength() const { return strength; }
+	void set_layer_id(int v) { layer_id = v; }
+	int get_layer_id() const { return layer_id; }
+
+protected:
+	static void _bind_methods();
+};
+
 // Scene-tree groups used so a volume works anywhere in the scene, not only as a child of the TerrainScatter node.
 namespace sc_groups {
 inline constexpr const char *volumes = "terrain3d_scatter_volumes";
@@ -118,6 +145,17 @@ private:
 	void check_uid_clash();
 	int64_t stamp_count = 0;
 	void append_parsed(const PackedByteArray &p_bytes);
+	// Paint layers. `effective` is what the area applies: the strokes in layer order, as their layers change them
+	// (parsed stays one per entry of `strokes`, for undo and Collapse).
+	Array paint_layers;
+	int active_paint_layer = 0;
+	String paint_layer_names; // as the inspector last listed them
+	std::vector<std::shared_ptr<const sc::SculptStroke>> effective;
+	std::vector<uint64_t> effective_hash;
+	int64_t effective_stamps = 0;
+	void rebuild_effective();
+	void on_paint_layer_changed();
+	void prune_deleted_layer_strokes();
 
 	void on_curve_changed();
 	void place_at_camera();
@@ -229,6 +267,19 @@ public:
 	const std::vector<std::shared_ptr<const sc::SculptStroke>> &get_parsed_strokes() const { return parsed; }
 	const std::vector<uint64_t> &get_stroke_hashes() const { return parsed_hash; }
 	bool has_sculpt() const { return fill_tool > 0 || !parsed.empty(); }
+	// What the area applies (layer order, layers' stamps and strength), and each one's cache key.
+	const std::vector<std::shared_ptr<const sc::SculptStroke>> &get_effective_strokes() const { return effective; }
+	const std::vector<uint64_t> &get_effective_hashes() const { return effective_hash; }
+	void set_paint_layers(const Array &v);
+	Array get_paint_layers() const { return paint_layers; }
+	void set_active_paint_layer(int v);
+	int get_active_paint_layer() const { return active_paint_layer; }
+	// The layer new strokes go into (0 without layers), and how a layer changes its strokes. false: it is off or gone.
+	int get_active_layer_id() const;
+	bool get_layer_effect(int p_layer_id, int &r_stamps, float &r_strength) const;
+	// The cache key of a stroke with raw hash p_hash once its layer has changed it.
+	uint64_t effective_stroke_hash(uint64_t p_hash, int p_layer_id) const;
+	int next_paint_layer_id() const;
 	sc::SculptXform get_sculpt_xform() const;
 	// Script access: paints a stroke along world positions. Keys of p_settings: size, strength, gamma, brush, height,
 	// subtract, texture, color, wetness, rotation, slope_from, slope_to (Vector3). Not undoable by itself.

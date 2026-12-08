@@ -1709,6 +1709,97 @@ int main() {
 		for (int i = 0; i < W * W; i++) worst = std::max(worst, std::fabs(a.cur[i] - a.base[i]));
 		CHECK(worst < 1e-4f, "E1: Lower undoes the same Raise");
 
+		// paint layers
+		{
+			const std::string v1 = s.serialize();
+			CHECK(v1.compare(0, 4, "SCS1") == 0, "layers: a stroke of layer 0 keeps the old format (same bytes, same cache hash)");
+			SculptStroke l2 = s; l2.layer = 3;
+			SculptStroke q;
+			CHECK(l2.serialize().compare(0, 4, "SCS2") == 0 && SculptStroke::parse(l2.serialize(), q) && q.layer == 3 && q.serialize() == l2.serialize(), "layers: a stroke of another layer saves and loads its layer");
+			SculptStroke q1;
+			CHECK(SculptStroke::parse(v1, q1) && q1.layer == 0, "layers: an old stroke loads as layer 0");
+			std::string cut2 = l2.serialize();
+			bool bad2 = true;
+			for (size_t n = 0; n < cut2.size(); n++) bad2 = bad2 && !SculptStroke::parse(cut2.substr(0, n), q);
+			CHECK(bad2 && !SculptStroke::parse(cut2 + "x", q), "layers: a truncated or overlong SCS2 stroke is refused");
+
+			// order: no layers = as painted; layers in list order, off and deleted ones left out
+			const std::vector<int> ids = { 0, 1, 0, 2, 5 };
+			auto o0 = sculpt_order(ids, {});
+			bool asp = o0.size() == 5;
+			for (size_t i = 0; i < o0.size(); i++) asp = asp && o0[i].index == i && o0[i].stamps == 1 && o0[i].strength == 1.f;
+			CHECK(asp, "layers: without layers every stroke applies as painted, in order");
+			std::vector<SculptLayer> L(3);
+			L[0].id = 2; L[1].id = 0; L[1].stamps = 4; L[2].id = 1; L[2].enabled = false;
+			auto o1 = sculpt_order(ids, L);
+			CHECK(o1.size() == 3 && o1[0].index == 3 && o1[1].index == 0 && o1[2].index == 2 && o1[1].stamps == 4, "layers: layer by layer in list order, painting order within; off layer and deleted layer (5) left out");
+
+			// stamps: one click with 20 = the same stamp held 20 times; strength scales
+			SculptStroke click = stroke(SCULPT_RAISE, 16.f, 0.3f);
+			click.stamps.push_back({ 48.f, 48.f, 0.f });
+			SculptStroke held = click;
+			held.stamps.assign(20, click.stamps[0]);
+			SculptField c1, c2;
+			make(c1, 0.1f); make(c2, 0.1f);
+			c1.apply(sculpt_effective(click, 20, 1.f), 0, id, *soft);
+			c2.apply(held, 0, id, *soft);
+			CHECK(c1.cur == c2.cur && c1.cur[48 * W + 48] > c1.base[48 * W + 48] + 1.f, "layers: one click with stamps 20 gives exactly what holding still for 20 stamps gives");
+			SculptField c3;
+			make(c3, 0.1f);
+			c3.apply(sculpt_effective(click, 20, 2.f), 0, id, *soft);
+			const float d1 = c1.cur[48 * W + 48] - c1.base[48 * W + 48], d2 = c3.cur[48 * W + 48] - c3.base[48 * W + 48];
+			CHECK(std::fabs(d2 - 2.f * d1) < 1e-3f, "layers: strength 2 raises twice as much");
+			SculptStroke sm2 = stroke(SCULPT_SMOOTH, 18.f, 0.3f);
+			sm2.stamps.push_back({ 40.f, 40.f, 0.f });
+			SculptField s1, s5;
+			make(s1, 0.f); make(s5, 0.f);
+			s1.apply(sm2, 0, id, *soft);
+			s5.apply(sculpt_effective(sm2, 5, 1.f), 0, id, *soft);
+			auto rough = [&](const SculptField &f) { double r = 0; for (int z = 35; z < 45; z++) for (int x = 35; x < 45; x++) r += std::fabs(f.cur[z * W + x] - f.cur[z * W + x + 1]); return r; };
+			CHECK(rough(s5) < rough(s1), "layers: Smooth with more stamps smooths more");
+			// texture and colour tools: more stamps / strength come closer to the target; Paint texture is all or nothing
+			{
+				auto paint_field = [&](SculptField &f) {
+					make(f, 0.f);
+					f.control_base.assign((size_t)W * W, sctl::set(0u, sctl::BASE, 27, 1u));
+					f.color_base.assign((size_t)W * W, 0x80FFFFFFu);
+					f.reset();
+				};
+				auto blend = [&](const SculptField &f) { return (int)((f.control[48 * W + 48] & sctl::BLEND) >> 14); };
+				SculptStroke sp = stroke(SCULPT_SPRAY, 16.f, 0.2f);
+				sp.texture = 4;
+				sp.stamps.push_back({ 48.f, 48.f, 0.f });
+				SculptField f1, f5, f10;
+				paint_field(f1); paint_field(f5); paint_field(f10);
+				f1.apply(sp, 0, id, *soft);
+				f5.apply(sculpt_effective(sp, 5, 1.f), 0, id, *soft);
+				f10.apply(sculpt_effective(sp, 1, 2.f), 0, id, *soft);
+				CHECK(blend(f1) > 0 && blend(f5) > 3 * blend(f1) && blend(f10) > blend(f1), "layers: Spray texture blends in more with more stamps or strength");
+				SculptStroke pt = stroke(SCULPT_PAINT, 16.f, 1.f);
+				pt.texture = 4;
+				pt.stamps.push_back({ 48.f, 48.f, 0.f });
+				SculptField p1, p20;
+				paint_field(p1); paint_field(p20);
+				p1.apply(pt, 0, id, *soft);
+				p20.apply(sculpt_effective(pt, 20, 0.5f), 0, id, *soft);
+				CHECK(p1.control == p20.control && (p1.control[48 * W + 48] >> 27) == 4u, "layers: Paint texture is the same with any stamps or strength (it sets the texture or not)");
+				SculptStroke co = stroke(SCULPT_COLOR, 16.f, 0.1f);
+				co.color[0] = 0.f;
+				co.stamps.push_back({ 48.f, 48.f, 0.f });
+				SculptField k1, k10;
+				paint_field(k1); paint_field(k10);
+				k1.apply(co, 0, id, *soft);
+				k10.apply(sculpt_effective(co, 10, 1.f), 0, id, *soft);
+				const int r1 = (int)(k1.color[48 * W + 48] & 255), r10 = (int)(k10.color[48 * W + 48] & 255);
+				CHECK(r10 < r1 && r1 < 255, "layers: Color comes closer to its colour with more stamps");
+			}
+			SculptStroke ras2; ras2.tool = SCULPT_RASTER; ras2.rw = ras2.rh = 2; ras2.raster = { 1.f, 2.f, 3.f, 4.f };
+			const SculptStroke re = sculpt_effective(ras2, 7, 0.5f);
+			CHECK(re.raster == std::vector<float>({ 0.5f, 1.f, 1.5f, 2.f }), "layers: a collapsed layer is scaled by strength, not repeated");
+			CHECK(sculpt_effective_hash(123, 1, 1.f) == 123 && sculpt_effective_hash(123, 2, 1.f) != 123 && sculpt_effective_hash(123, 1, 0.5f) != sculpt_effective_hash(123, 2, 1.f),
+					"layers: a stroke left as painted keeps its cache key; stamps or strength change it");
+		}
+
 		// live painting (a few stamps at a time) equals replaying the stroke
 		SculptStroke sm = stroke(SCULPT_SMOOTH, 18.f, 0.6f);
 		for (int k = 0; k < 24; k++) sm.stamps.push_back({ 20.f + 2 * k, 50.f, 0.2f * k });
