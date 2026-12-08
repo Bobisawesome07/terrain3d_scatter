@@ -116,7 +116,7 @@ struct PathDef {
 				wetness > 0.f ? m + wet_reach : 0.f); // (m >= hw: generous)
 	}
 	float extra_reach() const { return bank_slope > 0.f ? std::max(0.f, slope_reach) : 0.f; }
-	// Laid-back channel walls (0.10.0). Inside the channel the profile climbs from the bed to the edge; on a narrow, deep
+	// Laid-back channel walls (0.9.0). Inside the channel the profile climbs from the bed to the edge; on a narrow, deep
 	// channel that can be a 2 m wall within half a metre (a flat bed gives its bank 30 % of the half width), which a
 	// heightmap draws as a vertical face with its texture stretched down it. With bank_slope the wall is never steeper
 	// than the bank angle: the profile past its flat bottom (wall_t0) is stretched outward, so the bed keeps its width

@@ -14,7 +14,7 @@ const char *t3ds_build_stamp(); // "built <date time>, commit <hash>[ + uncommit
 // a higher number then refuses to change anything (it can't damage data it doesn't understand). Loading older data in a
 // newer plugin must keep working (migrate it on load).
 // 2 (P2): a paint area's strokes may be kept in a file (scatter_strokes_<id>.dat) instead of in the scene.
-// 3 (0.10.0): the data files are in subfolders of the data folder (scatter_records, scatter_terrain_changes,
+// 3 (0.9.0): the data files are in subfolders of the data folder (scatter_records, scatter_terrain_changes,
 //   scatter_paint_strokes, scatter_path_meshes), and path meshes are files the scene refers to.
 constexpr int T3DS_DATA_VERSION = 3;
 // Highest version of the binary sidecar files ("SCTD" terrain delta, "SCTP" paint and colour, "SCSK" strokes) this plugin reads.

@@ -194,7 +194,7 @@ void TerrainScatter::_ready() {
 	if (data_version > T3DS_DATA_VERSION) refuse_writes();
 	else data_version = T3DS_DATA_VERSION;
 	ensure_uid(); // D7
-	if (Engine::get_singleton()->is_editor_hint()) check_scene_copy(false); // 0.10.0: a copy of another scene file?
+	if (Engine::get_singleton()->is_editor_hint()) check_scene_copy(false); // 0.9.0: a copy of another scene file?
 	set_process(true);
 	connect_terrain();
 	connect_volumes();
@@ -2713,7 +2713,7 @@ void TerrainScatter::clear_all() {
 
 // ------------------------------------------------------------------ B5a: deleting the node removes its scatter
 void TerrainScatter::_notification(int p_what) {
-	if (p_what == NOTIFICATION_EDITOR_PRE_SAVE) { // 0.10.0: older files into their subfolders, as the scene is saved
+	if (p_what == NOTIFICATION_EDITOR_PRE_SAVE) { // 0.9.0: older files into their subfolders, as the scene is saved
 		move_legacy_files();
 		const String cur = own_scene_path(); // (Save As: still the old name here; checked after the save)
 		if (!cur.is_empty()) saved_scene = cur;
@@ -3401,7 +3401,7 @@ void TerrainScatter::cancel_run() {
 
 // ------------------------------------------------------------------ B6: record, undo
 // The record lives next to the terrain data (one text file per TerrainScatter node, named after the node).
-// 0.10.0: there is always a folder (DEFAULT_DATA_DIR when neither data_directory nor the terrain data has one), so no
+// 0.9.0: there is always a folder (DEFAULT_DATA_DIR when neither data_directory nor the terrain data has one), so no
 // data ends up in the scene.
 static const char *DEFAULT_DATA_DIR = "res://terrain_scatter_data";
 String TerrainScatter::get_data_dir() const {
@@ -3414,7 +3414,7 @@ String TerrainScatter::get_data_dir() const {
 	return dir.is_empty() ? String(DEFAULT_DATA_DIR) : dir.trim_suffix("/");
 }
 
-// 0.10.0: each kind of file has its own subfolder of the data folder. Files from before sit directly in the folder:
+// 0.9.0: each kind of file has its own subfolder of the data folder. Files from before sit directly in the folder:
 // they are used where they are until the scene is saved, then moved into their subfolder (move_legacy_files), so the
 // scene on disk and its files always match (the saved scene's data_version then tells an older plugin to keep off).
 const char *const TerrainScatter::SUB_RECORDS = "scatter_records";
@@ -4468,7 +4468,7 @@ void TerrainScatter::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "scatter_uid", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_scatter_uid", "get_scatter_uid");
 	ClassDB::bind_method(D_METHOD("set_saved_scene", "path"), &TerrainScatter::set_saved_scene);
 	ClassDB::bind_method(D_METHOD("get_saved_scene"), &TerrainScatter::get_saved_scene);
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "saved_scene", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_saved_scene", "get_saved_scene"); // 0.10.0
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "saved_scene", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_STORAGE), "set_saved_scene", "get_saved_scene"); // 0.9.0
 	ClassDB::bind_method(D_METHOD("get_stack_index"), &TerrainScatter::get_stack_index);
 	ClassDB::bind_method(D_METHOD("get_upstream_layer_names"), &TerrainScatter::get_upstream_layer_names);
 	ClassDB::bind_method(D_METHOD("get_layer_choices", "other_nodes"), &TerrainScatter::get_layer_choices);

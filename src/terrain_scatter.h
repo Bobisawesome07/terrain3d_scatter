@@ -245,7 +245,7 @@ private:
 	// S1: set while the stream snapshot is built: only stream_near_camera layers emit, on the terrain as it is now
 	bool stream_build = false;
 	void ensure_uid();
-	// 0.10.0: a scene saved as a copy (Save As, a duplicated .tscn) carries the original's ids, so both would use the same
+	// 0.9.0: a scene saved as a copy (Save As, a duplicated .tscn) carries the original's ids, so both would use the same
 	// data files. saved_scene: the scene file this node was last saved in; opening (or saving) it under another name
 	// while that file still has these ids makes this node and its areas take new ids, with copies of their files.
 	String saved_scene;
@@ -530,8 +530,8 @@ public:
 	String get_data_directory() const { return data_directory; }
 	String get_data_dir() const; // the folder in use ("" = nowhere yet: terrain data not saved, no data_directory)
 	String get_strokes_path(const String &p_area_uid) const;
-	String get_path_mesh_path(const String &p_area_uid) const; // 0.10.0: a TerrainPath's surface mesh
-	// 0.10.0: subfolders of the data folder, one per kind of file
+	String get_path_mesh_path(const String &p_area_uid) const; // 0.9.0: a TerrainPath's surface mesh
+	// 0.9.0: subfolders of the data folder, one per kind of file
 	static const char *const SUB_RECORDS;
 	static const char *const SUB_TERRAIN;
 	static const char *const SUB_STROKES;

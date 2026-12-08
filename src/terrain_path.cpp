@@ -1200,7 +1200,7 @@ void TerrainPath::set_surface_mesh(const Ref<ArrayMesh> &v) {
 	show_mesh();
 }
 
-// ------------------------------------------------------------------ 0.10.0: the surface mesh in a file
+// ------------------------------------------------------------------ 0.9.0: the surface mesh in a file
 String TerrainPath::get_mesh_file_path() const {
 	TerrainScatter *ts = is_inside_tree() ? get_scatter() : nullptr;
 	return ts ? ts->get_path_mesh_path(get_area_uid()) : String();

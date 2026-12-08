@@ -1070,7 +1070,7 @@ inline void hash_paths(Hasher &r, const PathField *p_paths) {
 		r.vec(d.bank);
 		r.f(d.bank_slope);
 		r.f(d.slope_reach);
-		if (d.wall_reach > 0.f) { // laid-back walls (0.10.0): only paths they change get a new key
+		if (d.wall_reach > 0.f) { // laid-back walls (0.9.0): only paths they change get a new key
 			r.f(d.wall_reach);
 			r.f(d.wall_m);
 			r.f(d.wall_t0);

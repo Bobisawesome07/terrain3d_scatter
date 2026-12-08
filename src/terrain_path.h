@@ -264,7 +264,7 @@ private:
 	void parent_channel(PackedVector3Array &r_cl, std::vector<float> &r_hw) const;
 	String compute_sim_signature() const;
 	Ref<ArrayMesh> surface_mesh; // saved with the scene, so a game needs no rebuild
-	// 0.10.0: with a data folder the surface mesh is saved as <data folder>/scatter_mesh_<area_uid>.res, and the scene
+	// 0.9.0: with a data folder the surface mesh is saved as <data folder>/scatter_mesh_<area_uid>.res, and the scene
 	// refers to it as an external resource (a simulated river's grid is about 0.5 MB of scene text). Godot loads it with
 	// the scene, in the editor and in a game, and an export takes it along as a dependency. The file has no material: the
 	// path's own is set on the mesh when it is loaded (a material kept in the scene must not be copied into the file).

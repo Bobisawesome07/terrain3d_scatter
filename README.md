@@ -607,7 +607,8 @@ kerbs, bridges and similar.
 ### Road and water meshes
 
 Set `mesh_type` to **Road surface** or **Water surface**. The mesh is built from the carved terrain after each scatter
-run and saved with the scene.
+run. When the scene is saved it is written to `scatter_path_meshes/scatter_mesh_<id>.res` in the
+[data folder](#data-files) (not into the scene, which would make the `.tscn` large); the scene points at that file.
 
 - Road: a ribbon over the flat width (`mesh_extra_width`, `mesh_offset`).
 - Water: a surface `water_level` above the bed, reaching under the banks.
@@ -789,9 +790,33 @@ Changes to streamed layers update only the stream (see [Streaming dense layers](
 
 ### Data files
 
-`data_directory` on the `TerrainScatter` (a folder picker; empty = the Terrain3D data directory) holds the node's
-files: the scatter record, terrain changes, ground paint and colour, and the paint strokes of its areas. Changing it
-moves the existing files to the new folder. Keep the folder with the project (and in version control).
+Nothing the scatter generates is kept in the scene file, so scenes stay small. Each `TerrainScatter` keeps its files
+in its data folder, `data_directory` (a folder picker), one subfolder per kind:
+
+| Subfolder | Files |
+|---|---|
+| `scatter_records` | the scatter record (`scatter_record_<id>.txt`) |
+| `scatter_terrain_changes` | terrain changes, ground paint and colour (`scatter_terrain_delta/paint/color_<id>.dat`) |
+| `scatter_paint_strokes` | the strokes of its Paint areas (`scatter_strokes_<id>.dat`) |
+| `scatter_path_meshes` | the road and water meshes of its paths (`scatter_mesh_<id>.res`) |
+
+**Where the files go when `data_directory` is empty:** into the Terrain3D node's data directory (next to its
+`terrain3d_*.res` region files), or into `res://terrain_scatter_data` if the terrain data has no directory yet.
+Changing `data_directory` moves the existing files to the new folder. Keep the folder with the project (and in version
+control).
+
+**Tip: give each scene its own folder** (for example `res://scatter_data/main`, `res://scatter_data/level_2`; one per
+`TerrainScatter` if a scene has several). Everything that node saved is then in one place:
+
+- deleting a `TerrainScatter` (or a whole scene) for good means deleting that one folder. Deleting the node itself
+  doesn't delete its files, because undo needs them;
+- you can see at a glance which files belong to which scene, and back up or move one level on its own.
+
+Scenes that share a folder still work: every file name carries the node's or area's own id. A **copy** of a scene
+(Save As, or a `.tscn` duplicated in the file manager) gets new ids and copies of the data files the first time it is
+opened or saved, so the copy and the original don't share or overwrite each other's data (the Output says so). This
+needs the original scene file to still exist at that moment. Two scenes that use the same Terrain3D data share the
+terrain itself, as with Terrain3D alone.
 
 ## Undo and hand-painted instances
 
@@ -814,8 +839,12 @@ default); undo restores it. Nodes freed from a script are not cleaned up: call `
 
 ## Upgrading from earlier builds
 
-- **0.9.0, paint strokes:** paint areas' strokes move from the scene into `scatter_strokes_*.dat` files the next time
-  each scene is saved. Keep them with the project. Don't open such scenes in 0.8.0 or older.
+- **0.9.0, data files:** paint areas' strokes and path meshes move from the scene into files in the data folder, and
+  the files already there move into subfolders, the next time each scene is saved (see [Data files](#data-files)).
+  Keep them with the project. Don't open such scenes in 0.8.0 or older.
+- **0.9.0, river walls:** narrow, deep channels steeper than `bank_angle` get sloped walls instead of near-vertical
+  ones the next time the path is carved (the bed keeps its width and depth; the channel's edge moves out a little).
+  `bank_angle` 0 turns it off.
 - **0.9.0, dragging:** areas and paths no longer update live while dragged; turn on `area_preview_while_dragging` for
   the old behaviour.
 - **0.9.0, water:** `water_absorption` (one vector) is now three sliders; saved values load into them. Rivers on a
