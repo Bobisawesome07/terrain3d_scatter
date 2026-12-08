@@ -8,6 +8,9 @@
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/resource_saver.hpp>
+#include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
@@ -906,6 +909,10 @@ void TerrainPath::_notification(int p_what) {
 		last_job.reset();
 		return;
 	}
+	if (p_what == NOTIFICATION_EDITOR_PRE_SAVE) {
+		write_mesh_file();
+		return;
+	}
 	if (p_what == NOTIFICATION_ENTER_TREE && is_node_ready()) { // moved in the tree, or the scene came back
 		ensure_mesh_node();
 		river_live::add(this);
@@ -917,6 +924,8 @@ void TerrainPath::_notification(int p_what) {
 		return;
 	}
 	if (p_what == NOTIFICATION_READY) {
+		restore_mesh_material(); // a mesh loaded from its file comes without one
+		if (surface_mesh.is_valid() && !surface_mesh->get_path().is_empty() && surface_mesh->get_path() == get_mesh_file_path()) mesh_written = surface_mesh; // as in its file
 		ensure_mesh_node();
 		river_live::add(this);
 		set_process_internal(true);
@@ -1187,7 +1196,58 @@ void TerrainPath::set_live_strength(float v) {
 
 void TerrainPath::set_surface_mesh(const Ref<ArrayMesh> &v) {
 	surface_mesh = v;
+	if (is_node_ready()) restore_mesh_material();
 	show_mesh();
+}
+
+// ------------------------------------------------------------------ 0.10.0: the surface mesh in a file
+String TerrainPath::get_mesh_file_path() const {
+	TerrainScatter *ts = is_inside_tree() ? get_scatter() : nullptr;
+	return ts ? ts->get_path_mesh_path(get_area_uid()) : String();
+}
+
+void TerrainPath::restore_mesh_material() {
+	if (surface_mesh.is_null() || surface_mesh->get_surface_count() == 0 || surface_mesh->surface_get_material(0).is_valid()) return;
+	surface_mesh->surface_set_material(0, surface_material());
+}
+
+// Before the scene is saved: the mesh goes to its file and takes that file's path, so the scene stores a reference to
+// it instead of the mesh. Without a data folder, or read only (saved by a newer plugin), it stays as it is.
+void TerrainPath::write_mesh_file() {
+	TerrainScatter *ts = is_inside_tree() ? get_scatter() : nullptr;
+	if (!ts || ts->is_read_only() || ts->get_data_dir().is_empty()) return;
+	const String own = get_mesh_file_path(); // (with this id; a copy's id was cleared: check_uid_clash)
+	if (surface_mesh.is_null()) { // no mesh any more: its file goes too
+		if (!own.is_empty() && FileAccess::file_exists(own)) DirAccess::remove_absolute(own);
+		mesh_written.unref();
+		return;
+	}
+	if (get_area_uid().is_empty()) {
+		const uint64_t a = Time::get_singleton()->get_ticks_usec() ^ ((uint64_t)UtilityFunctions::randi() << 20) ^ (uint64_t)get_instance_id();
+		set_area_uid(String::num_uint64(sc::splitmix64(a), 16).lpad(16, "0"));
+	}
+	const String path = get_mesh_file_path();
+	const String had = surface_mesh->get_path();
+	if (had == path && mesh_written == surface_mesh && FileAccess::file_exists(path)) return; // unchanged
+	if (!had.is_empty() && had != path) {
+		// another path's file (a duplicated node shares the original's mesh) or this one's in an old folder: write a copy
+		// of our own, so the other keeps its file and its mesh
+		surface_mesh = surface_mesh->duplicate();
+		show_mesh();
+	}
+	DirAccess::make_dir_recursive_absolute(path.get_base_dir());
+	const Ref<Material> mat = surface_mesh->get_surface_count() > 0 ? surface_mesh->surface_get_material(0) : Ref<Material>();
+	if (mat.is_valid()) surface_mesh->surface_set_material(0, Ref<Material>()); // the file without it
+	const Error e = ResourceSaver::get_singleton()->save(surface_mesh, path, ResourceSaver::FLAG_COMPRESS);
+	if (mat.is_valid()) surface_mesh->surface_set_material(0, mat);
+	if (e != OK) {
+		UtilityFunctions::push_warning(String("TerrainPath '") + String(get_name()) + "': could not write '" + path + "'; the mesh is saved in the scene.");
+		return;
+	}
+	surface_mesh->take_over_path(path); // the scene now refers to the file
+	mesh_written = surface_mesh;
+	// this path's file in the folder it used before (data_directory changed): nobody else uses it
+	if (!had.is_empty() && had != path && had.get_file() == path.get_file() && FileAccess::file_exists(had)) DirAccess::remove_absolute(had);
 }
 
 // The material for the surface mesh: yours, or the default (the addon's river shader for water, plain grey for roads).

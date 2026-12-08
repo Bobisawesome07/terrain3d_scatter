@@ -3335,6 +3335,12 @@ String TerrainScatter::get_data_dir() const {
 	return dir;
 }
 
+String TerrainScatter::get_path_mesh_path(const String &p_area_uid) const {
+	const String dir = get_data_dir();
+	if (dir.is_empty() || p_area_uid.is_empty()) return String();
+	return dir.path_join(String("scatter_mesh_") + p_area_uid + ".res");
+}
+
 String TerrainScatter::get_strokes_path(const String &p_area_uid) const {
 	const String dir = get_data_dir();
 	if (dir.is_empty() || p_area_uid.is_empty()) return String();

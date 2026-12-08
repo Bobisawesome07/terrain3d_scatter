@@ -264,6 +264,13 @@ private:
 	void parent_channel(PackedVector3Array &r_cl, std::vector<float> &r_hw) const;
 	String compute_sim_signature() const;
 	Ref<ArrayMesh> surface_mesh; // saved with the scene, so a game needs no rebuild
+	// 0.10.0: with a data folder the surface mesh is saved as <data folder>/scatter_mesh_<area_uid>.res, and the scene
+	// refers to it as an external resource (a simulated river's grid is about 0.5 MB of scene text). Godot loads it with
+	// the scene, in the editor and in a game, and an export takes it along as a dependency. The file has no material: the
+	// path's own is set on the mesh when it is loaded (a material kept in the scene must not be copied into the file).
+	Ref<ArrayMesh> mesh_written; // the mesh last written to its file (unchanged since: nothing to write)
+	void write_mesh_file();
+	void restore_mesh_material();
 	// drawn straight through the RenderingServer, not by a child MeshInstance3D: a child would make the editor draw its
 	// orange selection box around the whole mesh whenever the path is selected
 	RID mesh_instance;
@@ -517,6 +524,7 @@ public:
 	Dictionary get_water_at(const Vector3 &p_position);
 	void set_surface_mesh(const Ref<ArrayMesh> &v);
 	Ref<ArrayMesh> get_surface_mesh() const { return surface_mesh; }
+	String get_mesh_file_path() const; // "" without a data folder or id
 	// Builds the surface mesh from the terrain as it is now (call after the carve is written). Clears it for mesh_type
 	// None or a disabled path. TerrainScatter calls it at the end of every run and after undo / redo.
 	void rebuild_surface_mesh();

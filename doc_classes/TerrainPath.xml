@@ -452,7 +452,7 @@
 			The simulated water level along the centre line, every metre (used by the bank check).
 		</member>
 		<member name="surface_mesh" type="ArrayMesh" setter="set_surface_mesh" getter="get_surface_mesh">
-			The road or water mesh, saved with the scene so a game shows it without rebuilding.
+			The road or water mesh, saved with the scene so a game shows it without rebuilding. With a data folder ([member TerrainScatter.data_directory], or the Terrain3D data directory) it is written to [code]scatter_mesh_&lt;id&gt;.res[/code] there when the scene is saved, and the scene only refers to that file (a simulated river's mesh would otherwise be about half a megabyte of scene text). Godot loads it with the scene, in the editor and in a game, and an export includes it. Keep the file with the scene.
 		</member>
 		<member name="sim_in_master" type="bool" setter="set_sim_in_master" getter="get_sim_in_master" default="false">
 			A branch whose simulated water is drawn by its main river's mesh (saved with the scene).
