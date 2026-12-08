@@ -686,7 +686,7 @@ struct PathField {
 					const int *ids[3] = { P.shoulder_tex, P.side_tex, P.center_tex };
 					const int cnt[3] = { P.n_shoulder, P.n_side, P.n_center };
 					for (int rk = t[a].rank - 1; rk >= 1 && b < 0; rk--)
-						if (cnt[rk - 1] > 0 && !(rk == 2 && c_side <= 0.f)) {
+						if (cnt[rk - 1] > 0 && !(rk == 2 && c_side <= 0.f) && ids[rk - 1][0] != t[a].id) { // the same texture is no partner
 							t[nt] = { ids[rk - 1][0], 0.f, rk };
 							b = nt++;
 						}

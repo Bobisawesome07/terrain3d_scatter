@@ -3132,6 +3132,50 @@ int main() {
 	}
 
 	{
+		// 0.9.1: a control word with base == overlay at blend 255 draws no texture in Terrain3D (the base only below full
+		// blend, the overlay only when it differs) and renders black. A path whose shoulder and bed share a texture wrote
+		// exactly that wherever its paint covered the ground fully (black 1 m squares along a river). Every pixel the path
+		// paints must draw a texture: over ground of another texture and over ground of the path's own texture.
+		auto draws = [](uint32_t c) { return ctl::blend(c) < 255 || (int)(c >> 27) != ctl::overlay(c); };
+		CHECK(draws(ctl::compose(0u << 27, 0, 1.f)) && ctl::blend(ctl::compose(2u << 27, 0, 1.f)) == 255,
+				"compose: an overlay equal to the base gets blend 0, a different one keeps its blend");
+		for (float bn : { 0.f, 0.25f }) {
+			PathField f;
+			PathDef d;
+			for (int i = 0; i <= 40; i++) {
+				PathSample s;
+				s.x = i * 0.7f;
+				s.z = i * 0.5f;
+				s.hw = 3.f;
+				s.sh = 5.f;
+				d.s.push_back(s);
+			}
+			d.center_tex[0] = 0;
+			d.n_center = 1;
+			d.shoulder_tex[0] = 0; // the same texture as the bed
+			d.n_shoulder = 1;
+			d.blend_noise = bn;
+			f.paths.push_back(d);
+			f.build();
+			std::vector<PathHit> tmp;
+			int painted = 0, black = 0, same_pair = 0;
+			for (int ground : { 0, 4 })
+				for (int j = -8; j < 28; j++)
+					for (int i = -8; i < 36; i++) {
+						PathField::PairPaint pp;
+						f.paint_pair(i, j, 0.f, 1.f, pp, tmp);
+						if (pp.over < 0) continue;
+						painted++;
+						if (pp.base >= 0 && pp.base == pp.over) same_pair++;
+						const uint32_t under = (uint32_t)(pp.base >= 0 ? pp.base : ground) << 27;
+						if (!draws(ctl::compose(under, pp.over, pp.blend))) black++;
+					}
+			printf("      blend_noise %.2f: %d painted pixels, %d with the same texture twice, %d drawing nothing\n", bn, painted, same_pair, black);
+			CHECK(painted > 500 && same_pair == 0 && black == 0, "path paint: shoulder = bed texture never writes a pixel that draws no texture");
+		}
+	}
+
+	{
 		// Phase 4: path textures as pairs: across the edge of a diagonal river the bed's share changes gradually (the old
 		// paint switched texture at a pixel's border: a staircase), and neighbouring pixels share a texture
 		PathField f;
