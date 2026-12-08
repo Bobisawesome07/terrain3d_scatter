@@ -12,14 +12,18 @@ at any area size.
 
 - Rule-based layers: density, slope, height, texture and noise filters, scale/rotation/tilt variation, priorities.
 - Overlap rules between layers: hard and soft avoid, attract ("branches only under trees").
-- Automatic LODs: simplified levels and baked impostors for every mesh, with switch distances from screen error.
+- Automatic LODs: simplified levels and baked impostors (with depth and the leaves' own lighting) for every mesh, with
+  switch distances from screen error.
 - Natural placement: clumps, many small and few large plants, shade under canopies, wet hollows and dry ridges,
   sunny and shady slopes, forest edges (all off by default).
-- Scatter areas, each with its own profile, with live updates as you edit, sculpt or paint, plus a low-density preview
-  while dragging.
+- Scatter areas, each with its own profile, updated as you edit, sculpt or paint (once a drag ends, or live while
+  dragging if you prefer).
+- Wind on scattered foliage: per-layer bend and flutter, per-area direction, strength and gusts (or Sky3D's
+  direction), applied instantly without re-scattering.
 - Streaming of dense layers: generated in the cells around the camera instead of stored, with the same placement.
 - Fast incremental updates: shared per-layer results, unchanged cells left untouched, nearest cells first.
-- Non-destructive sculpting with Terrain3D's tools and brushes, on layers you can move, weaken, invert or delete.
+- Non-destructive sculpting with Terrain3D's tools and brushes, on paint layers you can turn off, repeat, weaken or
+  delete; the whole area can be moved, scaled or inverted.
 - Non-destructive terrain changes: mounds, flattening and ground paint around objects (including leaf litter shaped like
   each tree's crown); protect areas.
 - Roads and rivers: carved channels, texture painting, generated road and water meshes, a river water shader,
@@ -61,7 +65,9 @@ The editor plugin registers itself when the extension loads; there is nothing to
 
 Your scenes keep working across versions: settings that are renamed or removed are read and converted when a scene is
 opened. If you open a scene in an **older** version than the one that last saved it, the TerrainScatter warns and
-changes nothing (no scattering, clearing or writing) until you update again, so newer data is never damaged.
+changes nothing (no scattering, clearing or writing) until you update again, so newer data is never damaged. This
+check exists from 0.9.0 on: **don't open a scene saved with 0.9.0 in 0.8.0 or older**, which can't tell (0.9.0 keeps
+paint strokes in files that older versions don't read).
 
 If the editor says the plugin is **only half updated** (its files and its library are of different versions), the
 addon was copied while Godot was open: repeat the steps above.
@@ -118,9 +124,11 @@ above it in the scene tree; set `scatter_node` to assign it to another node, or 
   nothing and shows a warning. Areas can share a profile: they then scatter the same layers, and editing it changes all
   of them (use **Make Unique** in the inspector to split one off). `edge_falloff` (metres) thins density toward the
   border.
-- **`mode` Hole:** cuts a hole into scatter volumes (clearings, building plots). Hard edge.
+- **`mode` Hole:** cuts a hole into scatter volumes (clearings, building plots). Hard edge by default; see
+  [Perimeter](#perimeter-of-holes-and-protect-areas) for a soft one.
 - **`mode` Protect terrain:** no `TerrainScatter` changes the ground inside it (terrain changes, paths); `feather` fades
-  the protection in over a few metres. It still scatters inside unless `also_block_scatter` is on.
+  the protection in over a few metres, and `protect_strength` (1) sets how much it holds back (0.5 lets changes through
+  at half strength). It still scatters inside unless `also_block_scatter` is on.
 
 - **Only some layers:** a Hole or Protect terrain area affects every layer by default. Turn `affect_all_layers` off and
   tick the layers it should affect: a Hole then removes only those, and Protect terrain holds back only their mounds and
@@ -128,6 +136,23 @@ above it in the scene tree; set `scatter_node` to assign it to another node, or 
 - **`mode` Patch:** replaces the layers under it with its own `profile`, cross-fading over `edge_falloff`. Choose the
   replaced layers with `affect_all_layers` / `affected_layers`; without a profile the patch only removes them.
 - **`mode` Paint** (called Sculpt in 0.3.0): shapes and paints the terrain, see [Painting](#painting).
+
+### Perimeter of holes and protect areas
+
+The **Perimeter** group of a Hole or Protect terrain area shapes its edge (for protect, the scatter part applies with
+`also_block_scatter`). The defaults give the old hard edge.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `perimeter_falloff` | 0 m | Scatter fades out across a band this wide instead of stopping at the outline. |
+| `perimeter_position` | Inside | The band (and protect's `feather`) lies inside, centred on or outside the outline. |
+| `perimeter_curve` | 1 | Shape of the fade, like Godot's `ease()`. |
+| `perimeter_inside_density` | 0 | Share of the scatter that stays inside (0.3 = a thinned clearing). |
+| `perimeter_scale` | 1 | Size of what grows inside and at the band's inner side (0.5 = half size, growing back across the band). |
+| `perimeter_noise`, `perimeter_noise_scale` | 0, 8 m | The edge wobbles in and out, for a natural clearing. |
+
+Example, a forest clearing: Hole, `perimeter_falloff` 12 m, `perimeter_position` Outside, `perimeter_scale` 0.4,
+`perimeter_noise` 4 m. Trees thin and shrink toward a ragged edge, and the clearing stays as drawn.
 
 Only cells under a volume are processed, so cost follows the volume's area, not the terrain's. Moving or reshaping a
 volume re-scatters only its old and new footprint. Overlapping volumes are merged per cell and may share mesh IDs.
@@ -151,13 +176,13 @@ dock or from the `TerrainScatter` inspector's area list.
 | Delete a point | Select it, then Delete or Backspace (mouse over the 3D view), or **Delete point** (a volume keeps at least 3 points) |
 | Smooth / sharp point | Double-click, or **Make smooth / Make sharp** |
 | Bend the curve | Drag the yellow tangent knobs of the selected smooth point |
-| Move the shape | Drag the centre cross |
+| Move the shape | Drag the centre cross (moves the node; its origin is first put in the middle of the outline, so scale and rotate work around the centre) |
 | Resize | Drag the diamond, or Ctrl+wheel over the shape |
 | Reset to circle | Radius field + **Reset to circle** in the Outline tools panel, or `shape_radius` + `reset_shape_now` |
 | Cancel a drag | Esc or right-click |
 
 Every edit is one undo step. The **Outline tools** panel floats at the bottom left of the 3D view while a volume is
-selected; click its header to collapse it, and hover it for the mouse shortcuts. **Edit outline** turns the viewport
+selected; it starts collapsed: click its header to open it, and hover it for the mouse shortcuts. **Edit outline** turns the viewport
 editor off.
 
 Points sit `surface_offset` above the terrain and are re-draped automatically when you sculpt under the volume or move
@@ -167,7 +192,7 @@ it; `drape_now` does it on demand. Draping changes heights only and never re-sca
 
 A profile's `layers` inspector is a sortable list; the top row is placed first. Each row has an enabled toggle,
 **Isolate**, the name, a summary (meshes, density, warnings), **Edit**, and a menu with Move up/down, Duplicate and
-Remove. Drag rows to reorder them (priorities are rewritten for you) and drop `ScatterLayer` `.tres` files to insert
+Remove. **All layers** above the rows turns every layer off or on at once (one undo step). Drag rows to reorder them (priorities are rewritten for you) and drop `ScatterLayer` `.tres` files to insert
 them. Every action is one undo step.
 
 - **Presets:** Meadow, Forest, Rocky Slope, Desert, Beach. A preset replaces the layers with 4–5 layers in a sensible
@@ -181,7 +206,7 @@ them. Every action is one undo step.
   texture lists, unreachable noise thresholds, invalid overlap rules.
 
 Layer settings are grouped into **Placement**, **Transform**, **Clumps**, **Light**, **Moisture**, **Edges**,
-**Filters**, **Terrain**, **Collision** and **Overlap**.
+**Filters**, **Terrain**, **Collision**, **Overlap**, **Wind** and **LOD**.
 Filters include slope, height, texture (ID and weight) and noise masks. Dense layers such as grass should enable
 `use_exclusion_raster`.
 
@@ -252,8 +277,10 @@ every mesh of the layer this makes:
 - **Simplified levels** with Godot's mesh simplifier, each about half the triangles of the one before
   (`lod_mesh_levels`).
 - **An impostor** as the last level: a card that always faces the camera and shows the object as baked from
-  `lod_impostor_views` × `lod_impostor_views` directions (albedo and normals, so it is lit and casts shadows like the
-  mesh). It is what makes distant trees and foliage cheap; simplification can't reduce leaf cards.
+  `lod_impostor_views` × `lod_impostor_views` directions (albedo, normals and depth, so it is lit, casts shadows and
+  blends between views like the mesh). It takes the leaves' transparency mode, specular, roughness and backlight from
+  the foliage material, so a crown is as bright and as see-through as the tree. It is what makes distant trees and
+  foliage cheap; simplification can't reduce leaf cards.
 - **Switch distances** worked out from screen error: each level switches in where it is at most `lod_pixel_error`
   pixels off (1 = practically invisible). Levels the impostor beats are left out, and nothing is drawn further than
   the mesh asset was before. Set `lod_impostor_distance` to choose where the impostor starts.
@@ -270,7 +297,10 @@ Notes:
   1 px may get their impostor only beyond the view distance; raise `lod_pixel_error` or set `lod_impostor_distance`.
 - The impostor doesn't move with wind shaders and looks flat up close; impostors are for the distance.
 - An asset with a `material_override` gets no impostor (the override would replace its material).
-- Each impostor uses two textures of about 3 MB each (12 views × 128 px, compressed).
+- Each impostor uses two textures of about 3 MB each (12 views × 128 px, compressed). Baking takes about 5–10 s per
+  tree.
+- Impostors baked before 0.9.0 keep their old look until you press **Generate LODs** again.
+- Alpha-hash impostors look grainy without TAA or FSR 2, like the alpha-hash meshes they replace.
 
 ### Streaming dense layers
 
@@ -290,7 +320,45 @@ grass blades) can fill the graphics card even though only the instances near the
 - Streamed layers have no collision, make no terrain changes or ground paint, and are not counted in instance totals.
   Other layers can still avoid them. The streaming radius is limited to 512 m.
 
-Use it for grass, small plants and ground debris; keep trees, rocks and anything with collision stored.
+Use it for grass, small plants and ground debris; keep trees, rocks and anything with collision stored. **Clear all**
+also empties streamed layers; they come back with the next scatter run (or with undo).
+
+### Wind
+
+Foliage can sway in the wind. It is set in two places and costs nothing on the CPU: the wind values live in a small
+texture the shaders read, so changing them shows at once and re-scatters nothing.
+
+1. **On the layer** (Wind group): turn on `wind_enabled` and press **Make wind materials**. Each of the layer's
+   materials gets a copy that sways, saved next to your scene in `<scene>_wind/`. The Terrain3D mesh asset is pointed
+   at it, and its LOD ranges, shadows and other settings are kept. **Remove** puts the originals back.
+   - `wind_amount` (1): how far it bends; `wind_flutter` (1): leaf and blade flutter.
+   - `wind_bend_bands` (4): simple card meshes such as grass have vertices only at the bottom and top, so they would
+     slide sideways instead of bending. Make wind materials cuts them into this many bands (1 = not cut) so they bend
+     from the root. Your original mesh is not changed. Fewer bands are cheaper; press Make wind materials again after
+     changing it.
+2. **On the area** (Wind group, Scatter and Patch areas): `wind_direction` (0° = from the north, the same as Sky3D),
+   `wind_strength` (1), `wind_speed` (3 m/s), `wind_gust_strength` (0.5) and `wind_gust_size` (20 m). Turn on
+   `wind_follow_sky3d` to take the direction from the scene's Sky3D node, followed live in the editor and in games.
+
+Works for stored and streamed layers. Impostors stay still: they are for the distance.
+
+**Your own shaders** can use the same wind: include the plugin's wind code and call it in `vertex()`.
+
+```glsl
+#include "res://addons/terrain3d_scatter/materials/scatter_wind.gdshaderinc"
+void vertex() {
+	scatter_wind(VERTEX, NORMAL, COLOR, MODEL_MATRIX, TIME); // first, while VERTEX is in model space
+	// your own vertex code
+}
+```
+
+`scatter_wind_read(COLOR)` returns the raw values for a wind model of your own. The instance colour's alpha carries the
+wind slot, so don't use `COLOR.a` for anything else in these materials.
+
+**Cost** (RTX 3050 Ti, about 1.2 M streamed grass clumps): the wind itself 0.1–1 ms of GPU time; cutting grass into
+4 bands adds about 4 ms on a dense field, 2 bands about 2 ms. Shorter grass ranges save more than either.
+
+After changing a layer's original material, press **Make wind materials** again (the wind material is a copy).
 
 ## Overlap rules
 
@@ -333,8 +401,8 @@ Example: fallen branches only under trees. On the branch layer, add an `attract`
 ## Terrain changes
 
 Layers and paths can modify the terrain. Changes are non-destructive: each `TerrainScatter` stores only the height it
-added and the pixels it painted (`scatter_terrain_delta_<id>.dat`, `scatter_terrain_paint_<id>.dat` and `scatter_terrain_color_<id>.dat` next to the
-terrain data), so moving, editing or deleting the source takes its changes back out exactly, while your own sculpting
+added and the pixels it painted (`scatter_terrain_delta_<id>.dat`, `scatter_terrain_paint_<id>.dat` and `scatter_terrain_color_<id>.dat` in the node's
+data folder, see [Data files](#data-files)), so moving, editing or deleting the source takes its changes back out exactly, while your own sculpting
 and painting are kept.
 
 ### Mounds, flattening and sinking
@@ -402,7 +470,8 @@ leaves a ridge or dent when the path goes; a paint area lies under the paths, so
 | Esc, right-click | Drop the running stroke |
 | Esc, with no stroke running | Leave paint mode |
 
-- **Amount** (-2 to 2) scales everything the area does to the heights: 0.5 half, 0 off, -1 upside down.
+- **Amount** (-10 to 10 on the slider; type larger values) scales everything the area does to the heights: 0.5 half,
+  0 off, -1 upside down, 10 turns one stroke into a mountain. Slopes get steeper in the same proportion.
 - **Slope:** pick point A and B and paint between them, or turn on **Draw** and drag from end to end.
 - **Fill:** one operation over the whole outline without painting, optionally shaped by a brush image.
 - **`apply_order`:** Before paths (default): paths carve the area's ground and their textures cover its paint. After paths:
@@ -411,12 +480,42 @@ leaves a ridge or dent when the path goes; a paint area lies under the paths, so
   its centre handle, moves the strokes too. **Paint terrain** and **Edit outline** at the top of the inspector switch
   the mouse between painting and outline editing.
 - **Fit outline** draws the outline around the strokes. **Collapse strokes** turns them into one stored layer: quick to
-  update, but it no longer follows changes under it.
-- **`add_regions`** adds missing Terrain3D regions; **Remove empty added regions** on the TerrainScatter removes unused ones.
+  update, but it no longer follows changes under it. Only the part that changes something is kept.
+- **`add_regions`** (off) adds every missing Terrain3D region the outline touches, new regions starting flat. While
+  you move or scale the area they are added once the drag ends, all at once. At most 256 missing regions at a time;
+  beyond that a warning says how many would be needed. **Remove empty added regions** on the TerrainScatter removes
+  unused ones.
+- **Strokes are saved in a file**, `scatter_strokes_<area id>.dat` in the node's data folder (see
+  [Data files](#data-files)), when the scene is saved, so the scene stays small. Keep these files with the project. If
+  one is missing, the area warns and leaves the terrain as it is instead of removing its painted ground.
 - Protect areas do not block sculpting unless `respect_protect` is on. `terrain_changes` off hides all of it, and
   **Bake terrain changes** makes it permanent.
 
 Within a node the order is: paint areas (Scene dock order), paths, paint areas set to After paths, objects and mounds.
+
+### Paint layers
+
+A paint area's strokes are grouped into **Paint Layers** (inspector), added and removed one by one like avoid rules.
+Your first stroke in an area without layers creates "Layer 1". New strokes go into the active layer: pick it under
+**Layer** in the paint panel (or `active_paint_layer`). Layers apply in list order, each one's strokes in the order
+they were painted.
+
+| Layer setting | Default | What it does |
+|---|---|---|
+| `enabled` | on | Off: the layer's strokes are not applied (they are kept). You can't paint into a layer that is off. |
+| `stamps` | 1 | Each stamp of the layer is applied this many times. Holding the mouse still adds 20 stamps a second, so one click with Stamps 20 equals holding still for a second. |
+| `strength` | 1 | Scales the layer's strokes: 0.5 half, 2 double. |
+
+Example, a mountain from one click: add a layer, click once with **Raise**, then set the layer's Stamps to 50 and raise
+Strength until the height is right.
+
+- Stamps and Strength matter for tools that build up: Raise, Lower, Smooth, Height, Slope, Spray texture, Color and
+  Wetness. Paint texture, Autoshader, Holes and Navigation are all or nothing and don't change (on/off and deleting
+  still work).
+- Removing a layer removes its strokes. Until the scene is saved, undo brings them back.
+- Areas painted before 0.9.0 look the same; the first layer holds the strokes painted earlier.
+- **Collapse strokes** puts its result into a new first layer, "Collapsed", and keeps the strokes of layers that are off.
+- A layer with Stamps 20 takes 20 times as long to update in the editor. A game only uses the finished terrain.
 
 ## Roads and rivers
 
@@ -441,7 +540,7 @@ Set `width`, `shoulder_width`, and optionally `bank_curve` (cross-section) and `
 | Move along one axis (paths) | Drag an axis arrow: X (red) and Z (blue) on the selected point, X / Y (green) / Z on each of its handles. Shift: fine |
 | Point width | Drag the round knob on the edge, or Ctrl+wheel (Shift: 1 m steps) |
 
-The **Path tools** at the top of the path's inspector (collapsible; a volume has **Outline tools** there) are grouped as follows:
+The **Path tools** at the top of the path's inspector (collapsed at first: click the header; a volume has **Outline tools** there) are grouped as follows:
 
 - **Shape:** Edit outline, Smooth all, Reverse, Reset to circle.
 - **Point** (the selected point): handle type, Step (rivers; a Fall point also shows Fall, Pool deep, Pool long),
@@ -470,7 +569,9 @@ run down it as one steep ramp: they collect the drop into steps and waterfalls w
 drop"; step-pool streams have steps 2–4 channel widths apart). With `bed_steps` on (off by default), the
 carve keeps every reach at most `step_reach_slope` steep (1 %) and puts the remaining drop into falls up to
 `step_max_height` (1.5 m), with a plunge pool below each (`step_pool_depth`). `step_min_height` and `step_spacing`
-give medium slopes many small steps rather than a few tall ones. Follow terrain steps the smoothed ground, Follow
+give medium slopes many small steps rather than a few tall ones. `step_width` limits how far beyond the channel the
+steps reach (-1, the default, steps the whole shoulder; set a few metres to keep a wide shoulder from being cut into
+terraces). Follow terrain steps the smoothed ground, Follow
 curve steps your points' heights. Gentle rivers (under
 `step_reach_slope`) are left as they are. Falls show in the viewport as cyan arrows with their height.
 
@@ -519,7 +620,9 @@ The river shader provides depth-based absorption, refraction, Fresnel reflection
 rapids on steep stretches and waterfalls on very steep ones. Each river can look different through its **Water**
 group, passed as instance uniforms so all rivers share one material: `preset` (Clear stream, Turquoise, Green river,
 Dark forest creek, Muddy, or Custom), `flow_direction`, and multipliers for flow speed, waves, foam, rapids,
-refraction, reflectivity, caustics and shore softness.
+refraction, reflectivity, caustics and shore softness. A named preset always uses its own values (Clear stream has no
+tint: the bed shows in its own colours); choose Custom to set the colour and the absorption per channel
+(`water_absorption_red`, `_green`, `_blue`: how fast each fades with depth).
 
 Rivers that follow the terrain keep its cliffs (`keep_cliffs`) and on a side slope sit as low as their downhill edge
 (`seat_low`). `water_displacement` makes the water use the ground as Terrain3D's displacement draws it.
@@ -655,13 +758,16 @@ problems show a warning icon in the Scene dock.
 
 - `auto_update` re-scatters affected cells when settings, volumes or the terrain change. A change during a run
   restarts only the affected cells.
-- `preview_while_dragging` generates at `preview_density` while you drag sliders or handles, then redoes the cells at
-  full density after `preview_settle_seconds`.
+- `area_preview_while_dragging` (off): while you move, resize or reshape an area or path, it is redone once you stop
+  for `debounce_seconds` (0.4 s), at full density, so dragging stays smooth on large terrains. Turn it on to see the
+  result follow the drag.
+- `preview_while_dragging` generates at `preview_density` while you drag sliders (and areas, with the setting above
+  on), then redoes the cells at full density after `preview_settle_seconds`.
 - `pause_updates` holds all automatic updates and applies them once when turned off.
 - `debug_log` prints update triggers and run statistics: time spent building snapshots, generating and writing, cells
   left unchanged, and the layer cache's use.
 
-Scripts can use `get_progress_done_cells()`, `get_progress_total_cells()`, `cancel_run()`, `is_preview_active()`,
+Scripts can use `get_plugin_version()`, `is_read_only()`, `get_progress_done_cells()`, `get_progress_total_cells()`, `cancel_run()`, `is_preview_active()`,
 `get_stream_stats()`, `make_starter_profile()` and the `scatter_cancelled` signal.
 
 ### Update performance
@@ -681,6 +787,12 @@ Updates are incremental, and the results are identical to a full regeneration:
 
 Changes to streamed layers update only the stream (see [Streaming dense layers](#streaming-dense-layers)).
 
+### Data files
+
+`data_directory` on the `TerrainScatter` (a folder picker; empty = the Terrain3D data directory) holds the node's
+files: the scatter record, terrain changes, ground paint and colour, and the paint strokes of its areas. Changing it
+moves the existing files to the new folder. Keep the folder with the project (and in version control).
+
 ## Undo and hand-painted instances
 
 **Undo (editor only):** Scatter all, Cancel and Clear all are single undo steps, including their terrain changes.
@@ -688,7 +800,7 @@ Live updates are not recorded separately: undo the setting you changed and the u
 `undo_memory_mb` (default 256 MB; 16 steps at most).
 
 **Scatter record:** the scatter remembers how many instances it wrote into each cell of each owned mesh ID
-(`scatter_record_<node id>.txt` in the Terrain3D data directory; keep it with the terrain data). A cell whose content
+(`scatter_record_<node id>.txt` in the node's [data folder](#data-files); keep it with the terrain data). A cell whose content
 the record does not explain is treated as hand-painted:
 
 - **Scatter all** asks before overwriting such cells. Scripts can call `scatter_all_overwriting()` to skip the question.
@@ -701,6 +813,13 @@ With a record, Scatter all also clears cells that no volume covers any more.
 default); undo restores it. Nodes freed from a script are not cleaned up: call `clear_all()` first.
 
 ## Upgrading from earlier builds
+
+- **0.9.0, paint strokes:** paint areas' strokes move from the scene into `scatter_strokes_*.dat` files the next time
+  each scene is saved. Keep them with the project. Don't open such scenes in 0.8.0 or older.
+- **0.9.0, dragging:** areas and paths no longer update live while dragged; turn on `area_preview_while_dragging` for
+  the old behaviour.
+- **0.9.0, water:** `water_absorption` (one vector) is now three sliders; saved values load into them. Rivers on a
+  named preset use the preset's values.
 
 - **Profiles moved to the areas.** `TerrainScatter.profile` and `whole_terrain_without_volumes` are no longer shown
   or saved. When a scene from an earlier build is opened (or run), the node's profile is given to every Scatter area
@@ -787,7 +906,8 @@ Inspector tooltips and help pages are generated from `doc_classes/*.xml` at buil
 | `src/terrain_area.*`, `src/terrain_path.*` | Areas, paths, mesh building, simulation driver |
 | `src/scatter_stream.cpp` | Streaming of `stream_near_camera` layers around the camera |
 | `src/scatter_resources.*`, `src/scatter_presets.cpp` | Profiles, layers, rules and presets |
-| `src/scatter_lod.*`, `project/addons/terrain3d_scatter/materials/impostor.gdshader` | Generate LODs: simplified levels, impostor baking and its shader |
+| `src/scatter_lod.*`, `project/addons/terrain3d_scatter/materials/impostor_v2*` | Generate LODs: simplified levels, impostor baking and its shaders (`impostor.gdshader` for impostors baked before 0.9.0) |
+| `src/scatter_wind.*`, `project/addons/terrain3d_scatter/materials/scatter_wind.gdshaderinc` | Wind: the wind table, Make wind materials, the wind shader code |
 | `src/terrain_collider.*` | Streaming collision |
 | `src/scatter_editor_plugin.*`, `src/scatter_outline_editor.*` | Editor plugin, toolbar, viewport outline and path editing |
 | `src/scatter_inspector.*`, `src/scatter_status.*` | Inspector plugins, status, warnings |
