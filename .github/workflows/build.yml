@@ -24,7 +24,7 @@ jobs:
         include:
           - { name: linux, os: ubuntu-22.04, platform: linux, arch: x86_64 } # older glibc = runs on more distros
           - { name: windows, os: windows-latest, platform: windows, arch: x86_64 }
-          - { name: macos, os: macos-14, platform: macos, arch: universal }
+          - { name: macos, os: macos-15, platform: macos, arch: universal }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
