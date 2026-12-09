@@ -37,7 +37,7 @@ at any area size.
 |---|---|
 | Godot | 4.7 or later (tested with 4.7.2 and 4.8-rc1) |
 | Terrain3D | 1.1.0 (tested) |
-| Platforms | Windows x86_64, Linux x86_64 (no prebuilt macOS library) |
+| Platforms | Windows x86_64, Linux x86_64, macOS universal (Intel and Apple Silicon) |
 | Renderer | Forward+ or Mobile for the river water shader; everything else works with any renderer |
 
 ## Installation
@@ -897,14 +897,16 @@ default); undo restores it. Nodes freed from a script are not cleaned up: call `
 ## Building from source
 
 Required only to modify the C++ code. You need Git, Python 3 with SCons (`pip install scons`) and a C++17 compiler
-(GCC or Clang on Linux, MSVC on Windows).
+(GCC or Clang on Linux, MSVC on Windows, or Xcode Command Line Tools on macOS).
 
 ```sh
 git clone --recursive <repository-url>
 cd terrain3d_scatter
-# platform = linux | windows
+# platform = linux | windows | macos; macOS universal supports Intel and Apple Silicon
 scons platform=linux target=template_debug   api_version=4.7
 scons platform=linux target=template_release api_version=4.7
+scons platform=macos arch=universal target=template_debug   api_version=4.7
+scons platform=macos arch=universal target=template_release api_version=4.7
 ```
 
 godot-cpp is a Git submodule pinned to a tested commit. In an existing clone without it, run
@@ -922,7 +924,7 @@ Inspector tooltips and help pages are generated from `doc_classes/*.xml` at buil
 
 ### Releases
 
-`.github/workflows/build.yml` builds Windows and Linux (debug and release), runs the unit tests and packages
+`.github/workflows/build.yml` builds Windows, Linux, and macOS universal (debug and release), runs the unit tests and packages
 `addons/terrain3d_scatter` on every push; the archive is available as a workflow artifact. Pushing a tag such as
 `v1.0.0` attaches it to a draft GitHub Release; add the release notes there and publish it.
 
